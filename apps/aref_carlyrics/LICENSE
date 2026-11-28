@@ -274,7 +274,7 @@ under the SIL Open Font License 1.1 (data/fonts/LICENSE-Inter.txt).
 
 ------------------------------------------------------------------------
 
-BMW HUBS adapts the news and weather clients, and the weather icon shapes, from
+BMW HUBS adapts the news and weather clients, the match-score client, and the weather icon shapes, from
 https://github.com/onurciner/bmw-cluster (shared/news.js, shared/weather.js, shared/icons.js):
 
 MIT License

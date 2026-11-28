@@ -5,7 +5,7 @@
  * BBC Türkçe, Webtekno and Anadolu Ajansı publish public RSS feeds that need no key and no account.
  * They are fetched every 30 minutes, merged with the items already on the car and cached in
  * <data>/news.json. Without internet the last cache stays on the card; a failed refresh never clears
- * it. The card rotates through the queue every minute.
+ * it. The card rotates through the queue every 30 seconds.
  *
  * Only the feed URLs are requested; no car or driver data is sent.
  * Node 8: no ?., ??, object spread or optional catch binding.
@@ -13,15 +13,20 @@
 const fs = require('fs');
 const path = require('path');
 
-const USER_AGENT = 'BMW-HUBS/0.14.1 (iDrive 7 head-unit app)';
+const USER_AGENT = 'BMW-HUBS/0.17.5 (iDrive 7 head-unit app)';
 const EVERY_MS = 30 * 60 * 1000;
 const RETRY_MS = 5 * 60 * 1000;
-const ROTATE_MS = 60 * 1000;
+const ROTATE_MS = 30 * 1000;
 const CACHE_MAX = 400;
-const FEEDS = [
-    { category: 'GUNDEM', source: 'BBC TURKCE', host: 'feeds.bbci.co.uk', path: '/turkce/rss.xml' },
-    { category: 'TEKNOLOJI', source: 'WEBTEKNO', host: 'www.webtekno.com', path: '/rss.xml' },
+const FEEDS_TR = [
+    { category: 'GÜNDEM', source: 'BBC TÜRKÇE', host: 'feeds.bbci.co.uk', path: '/turkce/rss.xml' },
+    { category: 'TEKNOLOJİ', source: 'WEBTEKNO', host: 'www.webtekno.com', path: '/rss.xml' },
     { category: 'SPOR', source: 'AA SPOR', host: 'www.aa.com.tr', path: '/tr/rss/default?cat=spor' },
+];
+const FEEDS_EN = [
+    { category: 'TECHNOLOGY', source: 'BBC NEWS', host: 'feeds.bbci.co.uk', path: '/news/technology/rss.xml' },
+    { category: 'SCIENCE', source: 'BBC NEWS', host: 'feeds.bbci.co.uk', path: '/news/science_and_environment/rss.xml' },
+    { category: 'SPORT', source: 'BBC SPORT', host: 'feeds.bbci.co.uk', path: '/sport/rss.xml' },
 ];
 const isNum = (v) => typeof v === 'number' && isFinite(v);
 
@@ -94,6 +99,9 @@ class News {
         this.cachePath = opts.dataDir ? path.join(opts.dataDir, 'news.json') : null;
         this.everyMs = isNum(opts.everyMs) && opts.everyMs >= 60000 ? opts.everyMs : EVERY_MS;
         this.rotateMs = isNum(opts.rotateMs) && opts.rotateMs >= 1000 ? opts.rotateMs : ROTATE_MS;
+        this.language = opts.language === 'en' ? 'en' : 'tr';
+        this.feedSets = { tr: FEEDS_TR, en: FEEDS_EN };
+        this.feeds = this.feedSets[this.language];
         this.items = [];
         this.fetchedAt = 0;
         this.lastError = '';
@@ -102,16 +110,32 @@ class News {
         this.index = 0;
         this.timer = null;
         this.rotateTimer = null;
+        this.fetchGen = 0;
         this._load();
+    }
+
+    /** Switch the card between the Turkish and English feeds; the cached items of each stay. */
+    setLanguage(lang) {
+        lang = lang === 'en' ? 'en' : 'tr';
+        if (lang === this.language) return;
+        this.language = lang;
+        this.feeds = this.feedSets[lang];
+        this.fetchGen++;
+        this.fetching = false;
+        this.index = 0;
+        this.lastError = '';
+        this.onChange();
+        if (this.started) this._schedule(0);
     }
 
     start() {
         this.started = true;
-        this._schedule(this.items.length ? Math.max(0, this.everyMs - (Date.now() - this.fetchedAt)) : 0);
+        this._schedule(this.queue().length ? Math.max(0, this.everyMs - (Date.now() - this.fetchedAt)) : 0);
         if (this.rotateTimer) clearInterval(this.rotateTimer);
         this.rotateTimer = setInterval(() => {
-            if (!this.started || !this.items.length) return;
-            this.index = (this.index + 1) % this.items.length;
+            const q = this.queue();
+            if (!this.started || !q.length) return;
+            this.index = (this.index + 1) % q.length;
             this.onChange();
         }, this.rotateMs);
         if (this.rotateTimer.unref) this.rotateTimer.unref();
@@ -126,15 +150,16 @@ class News {
 
     /** The queue, newest first, interleaved by category so the card changes subject. */
     queue() {
-        if (!this.items.length) return [];
+        const current = this.items.filter((it) => (it.lang || 'tr') === this.language);
+        if (!current.length) return [];
         const cats = [];
-        this.items.forEach((it) => {
+        current.forEach((it) => {
             const c = String(it.category || 'NEWS').toUpperCase();
             if (cats.indexOf(c) < 0) cats.push(c);
         });
         const groups = {};
         cats.forEach((c) => { groups[c] = []; });
-        this.items.forEach((it) => {
+        current.forEach((it) => {
             const c = String(it.category || 'NEWS').toUpperCase();
             if (!groups[c]) groups[c] = [];
             groups[c].push(it);
@@ -164,11 +189,11 @@ class News {
     status(online) {
         return {
             online: online === true,
-            count: this.items.length,
+            count: this.items.filter((it) => (it.lang || 'tr') === this.language).length,
             fetchedAt: this.fetchedAt,
             fetching: this.fetching,
             error: this.lastError,
-            cached: this.items.length > 0 && (this.lastError !== '' || this.fetchedAt === 0),
+            cached: this.items.some((it) => (it.lang || 'tr') === this.language) && (this.lastError !== '' || this.fetchedAt === 0),
         };
     }
 
@@ -183,7 +208,9 @@ class News {
     _fetch() {
         if (!this.started || this.fetching) return;
         this.fetching = true;
-        Promise.all(FEEDS.map((feed) => this._feed(feed))).then((lists) => {
+        const gen = ++this.fetchGen, lang = this.language, feeds = this.feeds.slice();
+        Promise.all(feeds.map((feed) => this._feed(feed, lang))).then((lists) => {
+            if (gen !== this.fetchGen) return;
             const incoming = [];
             let answered = 0;
             lists.forEach((list) => {
@@ -201,7 +228,7 @@ class News {
             const all = [];
             this.items.concat(incoming).forEach((item) => {
                 if (!item || !item.title) return;
-                const k = keyOf(item.title);
+                const k = (item.lang || 'tr') + '|' + keyOf(item.title);
                 if (!k || seen[k]) return;
                 seen[k] = 1;
                 all.push(item);
@@ -216,6 +243,7 @@ class News {
             this._schedule(this.everyMs);
             this.onChange();
         }).catch((e) => {
+            if (gen !== this.fetchGen) return;
             this.fetching = false;
             this.lastError = String(e && e.message || e);
             this.log.warn('news: ' + this.lastError + ' (keeping the cache)');
@@ -224,12 +252,14 @@ class News {
         });
     }
 
-    _feed(feed) {
+    _feed(feed, lang) {
         return this.request('GET', feed.host, feed.path, {
             'User-Agent': USER_AGENT, 'Accept': 'application/rss+xml, application/xml, text/xml',
         }).then((r) => {
             if (r.status !== 200) throw new Error('HTTP ' + r.status);
-            return parseRss(r.body.toString('utf8'), feed);
+            const items = parseRss(r.body.toString('utf8'), feed);
+            items.forEach((it) => { it.lang = lang; });
+            return items;
         }).catch((e) => {
             this.log.info('news: ' + feed.category + ': ' + (e && e.message || e));
             return [];
@@ -250,6 +280,7 @@ class News {
                 category: String(it.category || 'NEWS').toUpperCase(),
                 source: String(it.source || 'BBC NEWS').toUpperCase(),
                 published: isNum(it.published) ? it.published : 0,
+                lang: it.lang === 'en' ? 'en' : 'tr',
             });
         });
         items.sort((a, b) => (b.published || 0) - (a.published || 0));
@@ -265,4 +296,4 @@ class News {
     }
 }
 
-module.exports = { News, parseRss, FEEDS };
+module.exports = { News, parseRss, FEEDS_TR, FEEDS_EN };

@@ -694,7 +694,7 @@ def build(app_id, language='en'):
             body = file.read()
         with open(entry, 'wb') as file:
             file.write(credit.encode('utf-8') + body)
-    rt_spec = {k: spec.get(k) for k in ('id', 'title', 'version', 'screens', 'settings', 'retiredSettings', 'config', 'startWidget')}
+    rt_spec = {k: spec.get(k) for k in ('id', 'title', 'version', 'screens', 'settings', 'settingsPages', 'settingsMenu', 'retiredSettings', 'config', 'startWidget')}
     rt_spec['stateIds'] = state_ids
     if spec.get('startWidget'):
         # the template this build's widget uses (the app draws there only through the stream with "stream": true)

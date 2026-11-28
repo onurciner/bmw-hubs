@@ -39,6 +39,7 @@ test('news: the cache is shown when every feed is offline', async () => {
         { title: 'Cached headline', category: 'TECHNOLOGY', source: 'BBC NEWS', published: Date.now() - 120000 },
     ] }));
     const n = new News.News({ dataDir: dir, request: () => Promise.reject(new Error('offline')) }, { info() {}, warn() {} });
+    assert.strictEqual(n.rotateMs, 30000);
     assert.strictEqual(n.current(3).length, 1);
     n.start();
     await wait(80);
@@ -83,6 +84,22 @@ test('weather: a fresh answer replaces the cache and keeps its UTC offset', asyn
     w.stop();
 });
 
+test('news: switching language switches the feeds and keeps the caches apart', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hubs-lang-'));
+    fs.writeFileSync(path.join(dir, 'news.json'), JSON.stringify({ v: 1, fetchedAt: Date.now(), items: [
+        { title: 'Türkçe başlık', category: 'GÜNDEM', source: 'BBC TÜRKÇE', lang: 'tr', published: Date.now() },
+        { title: 'English headline', category: 'TECHNOLOGY', source: 'BBC NEWS', lang: 'en', published: Date.now() - 1000 },
+    ] }));
+    const n = new News.News({ dataDir: dir, request: () => Promise.reject(new Error('offline')) }, { info() {}, warn() {} });
+    assert.strictEqual(n.current(1)[0].title, 'Türkçe başlık');
+    n.setLanguage('en');
+    assert.strictEqual(n.current(1)[0].title, 'English headline');
+    assert.strictEqual(n.feeds[0].path, '/news/technology/rss.xml');
+    assert.strictEqual(n.status(false).count, 1);
+    n.setLanguage('tr');
+    assert.strictEqual(n.current(1)[0].title, 'Türkçe başlık');
+});
+
 test('clock: automatic uses the weather offset, and the month grid marks today', () => {
     assert.strictEqual(Clock.offsetMinutes('auto', { utcOffsetSeconds: 10800 }), 180);
     assert.strictEqual(Clock.offsetMinutes('plus3', null), 180);
@@ -91,9 +108,18 @@ test('clock: automatic uses the weather offset, and the month grid marks today',
     assert.strictEqual(d.minutes, 42);
     assert.strictEqual(d.day, 6);
     assert.strictEqual(Clock.timeText(d, false), '18:42');
+    assert.strictEqual(Clock.dateText(d, 'tr'), 'Cuma, 6 Kasım 2026');
+    assert.strictEqual(Clock.dateText(d, 'en'), 'Friday, 6 November 2026');
+    assert.deepStrictEqual(Clock.dayHeads('tr'), ['P', 'S', 'Ç', 'P', 'C', 'C', 'P']);
     const g = Clock.monthGrid(2026, 10, d);
     assert.strictEqual(g.length, 42);
     assert.ok(g.some((c) => c.today && c.day === 6));
+});
+
+test('weather: conditions are Turkish by default and English with lang en', () => {
+    assert.strictEqual(Weather.textOf(1), 'ÇOĞUNLUKLA AÇIK');
+    assert.strictEqual(Weather.textOf(1, 'en'), 'MAINLY CLEAR');
+    assert.strictEqual(Weather.textOf(95, 'tr'), 'FIRTINA');
 });
 
 test('artwork: Deezer and MusicBrainz results are matched by title and artist', () => {

@@ -9,8 +9,11 @@
  * Node 8: no ?., ??, object spread or optional catch binding.
  */
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
-const MONTHS_SHORT = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
+const MONTHS_TR = ['Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran', 'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık'];
 const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+const DAYS_TR = ['Pazar', 'Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi'];
+const HEADS_TR = ['P', 'S', 'Ç', 'P', 'C', 'C', 'P'];
+const HEADS_EN = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
 const OFFSETS = { utc: 0, plus1: 60, plus2: 120, plus3: 180, plus4: 240, minus5: -300, minus8: -480 };
 const isNum = (v) => typeof v === 'number' && isFinite(v);
 
@@ -42,12 +45,17 @@ function timeText(d, ampm) {
     return pad(h) + ':' + pad(d.minutes);
 }
 
-function dateText(d) {
-    return DAYS[d.weekday] + ', ' + d.day + ' ' + MONTHS[d.month] + ' ' + d.year;
+function dateText(d, lang) {
+    const tr = lang !== 'en';
+    return (tr ? DAYS_TR : DAYS)[d.weekday] + ', ' + d.day + ' ' + (tr ? MONTHS_TR : MONTHS)[d.month] + ' ' + d.year;
 }
 
-function monthText(d) {
-    return MONTHS[d.month] + ' ' + d.year;
+function monthText(d, lang) {
+    return (lang !== 'en' ? MONTHS_TR : MONTHS)[d.month] + ' ' + d.year;
+}
+
+function dayHeads(lang) {
+    return lang === 'en' ? HEADS_EN : HEADS_TR;
 }
 
 /**
@@ -73,4 +81,4 @@ function monthGrid(year, month, today) {
     return cells;
 }
 
-module.exports = { MONTHS, MONTHS_SHORT, DAYS, OFFSETS, offsetMinutes, local, timeText, dateText, monthText, monthGrid, pad };
+module.exports = { MONTHS, MONTHS_TR, DAYS, DAYS_TR, OFFSETS, offsetMinutes, local, timeText, dateText, monthText, monthGrid, dayHeads, pad };

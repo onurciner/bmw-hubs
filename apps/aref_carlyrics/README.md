@@ -1,21 +1,25 @@
 # BMW HUBS
 
-One screen for the car: the news on the left, the song playing in the middle, and the weather, clock and
-calendar on the right. Three cards, Google Home style, built for an iDrive 7 head unit.
+One screen for the car: the news on the left, the song playing in the middle, and the weather and clock
+side by side on the right. Three cards, Google Home style, built for an iDrive 7 head unit.
 
-Version 0.14.1 · iDrive 7 · package `aref_carlyrics`
+Version 0.17.5 · iDrive 7 · package `aref_carlyrics`
 
 ## What it shows
 
 - **News** - Turkish politics, technology and sport headlines from BBC Türkçe, Webtekno and Anadolu
-  Ajansı. The card changes every minute and keeps the cached headlines when the car is offline.
+  Ajansı. With the language set to English, the card uses BBC News technology, science and sport. The
+  card changes every 30 seconds, shows four sub-headlines under the main story, and keeps the cached
+  headlines when the car is offline.
 - **Now playing** - the song, artist and album from BMW's own media interfaces, with the car's own cover
-  first and the online cover services behind it. The cover is blurred behind the whole card and sharp in
-  the corner; synced lyrics from LRCLIB glide line by line under the title, with the progress bar and
-  times below.
-- **Weather, clock and calendar** - current conditions, today's high and low and the chosen city from
-  Open-Meteo, the local time and a month calendar. The clock is the car's own clock; the default is
-  **UTC+3**, and the calendar still works with no internet.
+  first and the online cover services behind it. The app background stays a fixed dark gradient; the
+  cover is blurred behind the media card and sharp in the corner, so only that card follows the artwork.
+  While the lookup runs, a standard BMW HUBS cover sits there with a loading ring; if no artwork is
+  found, the standard cover stays. Synced lyrics from LRCLIB glide line by line under the
+  title, with the progress bar and times below.
+- **Weather and clock** - current conditions and the chosen city from Open-Meteo, beside the local
+  time. The clock is the car's own clock; the default is **UTC+3**. The lower half of the
+  card is empty for now.
 
 ## Offline
 
@@ -28,17 +32,21 @@ News, weather, lyrics and covers are all cached in the app's data folder:
 
 The cards mark a cached answer as **CACHED** or **OFFLINE** instead of hiding it.
 
-![BMW HUBS offline: cached news and weather, the clock and calendar still running](../../docs/screenshots/aref_carlyrics/hub-offline.png)
+![BMW HUBS offline: cached news and weather, the clock still running](../../docs/screenshots/aref_carlyrics/hub-offline.png)
 
 ## Screens
 
 Rendered on a PC from the app's own drawing code with made-up data (`tools/screens.js`), not photos of a car.
 
+![BMW HUBS in English](../../docs/screenshots/aref_carlyrics/hub-en.png)
+
+![The standard cover and loading ring while the artwork lookup runs](../../docs/screenshots/aref_carlyrics/hub-loading.png)
+
 ### The hub
 
 ![BMW HUBS](../../docs/screenshots/aref_carlyrics/hub.png)
 
-The news, song, lyrics, weather, clock and calendar are made up.
+The news, song, lyrics, weather and clock are made up.
 
 ### On the centre screen
 
@@ -61,11 +69,19 @@ progress bar. The small size shows the same as two lines of text.
 
 ## Settings
 
+- **Language / Dil** - Turkce (default) or English. The page labels, news sources, weather conditions,
+  dates change immediately; the choice is saved. Open Settings with the sliders button in
+  the Now Playing card's header.
 - **Media** - lyrics text size, translation, timing.
 - **Weather & clock** - weather city (Ankara, Istanbul, Izmir, Bursa, Antalya, London, Berlin, New York)
   and clock offset (**UTC+3** by default; automatic from the weather city, UTC, or a fixed offset).
 - **Screen** - hide BMW's top bar and back arrow.
 - **More** - show the Probe tab.
+
+![Settings > Language / Dil](../../docs/screenshots/aref_carlyrics/settings-language.png)
+
+The Settings preview is a design mockup. The real Settings list is BMW's HMI screen; the app opens it
+with the sliders button in the Now Playing card.
 
 ## How it reads the car
 
@@ -109,7 +125,7 @@ news, weather, lyrics and cover searches; without it the caches keep the last an
 
 ## Credits
 
-The news and weather clients are adapted from [bmw-cluster](https://github.com/onurciner/bmw-cluster) (MIT).
+The news, weather and match-score clients are adapted from [bmw-cluster](https://github.com/onurciner/bmw-cluster) (MIT).
 News sources: BBC Türkçe, Webtekno and Anadolu Ajansı; weather from Open-Meteo.
 The lyrics client (`stage/lyrics.js`) and the artwork resampling are from nickgcode's G's Music (MIT).
 The JPEG decoder (`vendor/jpeg_decoder.js`) is jpeg-js (BSD-3-Clause) with pdf.js's decoder core

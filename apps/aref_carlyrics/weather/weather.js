@@ -41,19 +41,33 @@ function iconOf(code, day) {
     return 'cloud';
 }
 
-/** A short English condition, for the card's second line. */
-function textOf(code) {
-    if (code === 0) return 'CLEAR';
-    if (code === 1) return 'MAINLY CLEAR';
-    if (code === 2) return 'PARTLY CLOUDY';
-    if (code === 3) return 'OVERCAST';
-    if (code === 45 || code === 48) return 'FOG';
-    if (code >= 51 && code <= 57) return 'DRIZZLE';
-    if (code >= 61 && code <= 67) return 'RAIN';
-    if (code >= 71 && code <= 77) return 'SNOW';
-    if (code >= 80 && code <= 82) return 'SHOWERS';
-    if (code >= 85 && code <= 86) return 'SNOW SHOWERS';
-    if (code >= 95) return 'THUNDER';
+/** A short condition, for the card's second line: Turkish by default, English for the English UI. */
+function textOf(code, lang) {
+    if (lang === 'en') {
+        if (code === 0) return 'CLEAR';
+        if (code === 1) return 'MAINLY CLEAR';
+        if (code === 2) return 'PARTLY CLOUDY';
+        if (code === 3) return 'OVERCAST';
+        if (code === 45 || code === 48) return 'FOG';
+        if (code >= 51 && code <= 57) return 'DRIZZLE';
+        if (code >= 61 && code <= 67) return 'RAIN';
+        if (code >= 71 && code <= 77) return 'SNOW';
+        if (code >= 80 && code <= 82) return 'SHOWERS';
+        if (code >= 85 && code <= 86) return 'SNOW SHOWERS';
+        if (code >= 95) return 'THUNDER';
+        return '';
+    }
+    if (code === 0) return 'AÇIK';
+    if (code === 1) return 'ÇOĞUNLUKLA AÇIK';
+    if (code === 2) return 'PARÇALI BULUTLU';
+    if (code === 3) return 'KAPALI';
+    if (code === 45 || code === 48) return 'SİSLİ';
+    if (code >= 51 && code <= 57) return 'ÇİSENTİ';
+    if (code >= 61 && code <= 67) return 'YAĞMURLU';
+    if (code >= 71 && code <= 77) return 'KARLI';
+    if (code >= 80 && code <= 82) return 'SAĞANAK';
+    if (code >= 85 && code <= 86) return 'KAR SAĞANAĞI';
+    if (code >= 95) return 'FIRTINA';
     return '';
 }
 
@@ -147,7 +161,7 @@ class Weather {
             '&daily=temperature_2m_max,temperature_2m_min' +
             '&timezone=auto&forecast_days=1';
         this.request('GET', 'api.open-meteo.com', query, {
-            'User-Agent': 'BMW-HUBS/0.14.1', 'Accept': 'application/json',
+            'User-Agent': 'BMW-HUBS/0.17.5', 'Accept': 'application/json',
         }).then((r) => {
             if (r.status !== 200) throw new Error('HTTP ' + r.status);
             const j = JSON.parse(r.body.toString('utf8'));
@@ -165,7 +179,7 @@ class Weather {
                 code: code,
                 isDay: isDay,
                 icon: iconOf(code, isDay),
-                text: textOf(code),
+                text: textOf(code, 'en'),
                 utcOffsetSeconds: isNum(j.utc_offset_seconds) ? j.utc_offset_seconds : null,
                 timezone: typeof j.timezone === 'string' ? j.timezone : '',
                 at: Date.now(),

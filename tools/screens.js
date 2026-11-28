@@ -83,12 +83,17 @@ function harness(id, opts) {
     const values = {};
     (spec.settings || []).forEach((s) => { values[s.key] = s.default; });
     Object.assign(values, opts.settings || {});
+    const settingsListeners = [];
     const clicks = {}, loops = {}, images = {}, layout = [];
     let widgetFn = null;
     const ctx = {
         spec, dataDir, display: null,
         log: { info() {}, warn() {}, error(m) { console.error(id + ': ' + m); }, debug() {} },
-        settings: { get: (k) => values[k], set: (k, v) => { values[k] = v; }, onChange() {} },
+        settings: {
+            get: (k) => values[k],
+            set: (k, v) => { values[k] = v; settingsListeners.forEach((fn) => { try { fn(k, v); } catch (e) { console.error(e); } }); },
+            onChange: (fn) => settingsListeners.push(fn),
+        },
         theme: () => themes.theme(values.theme),
         canvas: (w, h) => {                     // what the car gives an app to draw on: a recording
             const r = new Recorder(w, h);
@@ -172,6 +177,37 @@ async function carLyrics() {
             'Milli takım son dakika golüyle galibiyete uzandı',
             'Süper Lig\'de zirve yarışı yeniden alevlendi',
             'Genç yüzücü dünya şampiyonasında finale kaldı']),
+        'feeds.bbci.co.uk/news/technology/rss.xml': rss('technology', [
+            'A smaller chip turns the car key into a computer that stays in your pocket',
+            'The quiet return of the physical button, and why drivers asked for it',
+            'Software updates are becoming the longest part of buying a new car']),
+        'feeds.bbci.co.uk/news/science_and_environment/rss.xml': rss('science', [
+            'A telescope in Chile maps the coldest clouds between the stars',
+            'Why this winter forecast is more uncertain than the last one',
+            'Engineers test a battery that keeps its range in freezing weather']),
+        'feeds.bbci.co.uk/sport/rss.xml': rss('sport', [
+            'A late goal turns a quiet night into a stadium on its feet',
+            'The rookie who made the fastest lap look easy',
+            'Relief and rain as the season reaches its last race']),
+    };
+    const mkLogo = (text, bg, fg) => {
+        const c = new Canvas(52, 52);
+        c.clear(bg);
+        c.text(text, 26, 34, 20, fg, { font: 'bold', align: 'center', literal: true });
+        return c.png(9);
+    };
+    const gsLogo = mkLogo('GS', '#7a1f3d', '#ffcc33');
+    const oppLogo = mkLogo('FB', '#0b1f4b', '#ffd400');
+    const fixture = {
+        events: [{
+            id: '9001', date: '2026-11-06T17:00:00Z', league: { slug: 'tur.1' },
+            competitions: [{ competitors: [
+                { id: '432', homeAway: 'home', team: { displayName: 'Galatasaray', abbreviation: 'GAL',
+                    logos: [{ href: 'https://cdn.espn.com/i/teamlogos/soccer/500/432.png' }] } },
+                { id: '123', homeAway: 'away', team: { displayName: 'Fenerbahce', abbreviation: 'FEN',
+                    logos: [{ href: 'https://cdn.espn.com/i/teamlogos/soccer/500/123.png' }] } },
+            ] }],
+        }],
     };
     const weather = {
         latitude: 39.93, longitude: 32.86, utc_offset_seconds: 10800, timezone: 'Europe/Istanbul',
@@ -181,6 +217,13 @@ async function carLyrics() {
     stubs['./http'] = { client: () => ({ online: () => true, request: (m, host, p) => {
         if (feeds[host + p] !== undefined) return Promise.resolve({ status: 200, body: Buffer.from(feeds[host + p]) });
         if (host === 'api.open-meteo.com') return Promise.resolve({ status: 200, body: Buffer.from(JSON.stringify(weather)) });
+        if (host === 'site.api.espn.com') return Promise.resolve({ status: 200, body: Buffer.from(JSON.stringify(fixture)) });
+        if (host === 'sports.core.api.espn.com') {
+            if (p.indexOf('/status') >= 0) return Promise.resolve({ status: 200, body: Buffer.from(JSON.stringify({ type: { state: 'in', description: 'Second Half' }, displayClock: "67'" })) });
+            const value = /competitors\/432\/score/.test(p) ? 1 : 0;
+            return Promise.resolve({ status: 200, body: Buffer.from(JSON.stringify({ value: value })) });
+        }
+        if (host === 'cdn.espn.com' || host === 'a.espncdn.com') return Promise.resolve({ status: 200, body: /\/432\.png/.test(p) ? gsLogo : oppLogo });
         if (host === 'itunes.apple.com') return Promise.resolve({ status: 200, body: Buffer.from(JSON.stringify({ results: [{ trackName: 'Night Drive', artistName: 'Sample Artist', artworkUrl100: 'https://is1-ssl.mzstatic.com/x/100x100bb.jpg' }] })) });
         if (host === 'lrclib.net') return Promise.resolve({ status: 200, body: Buffer.from(JSON.stringify({ syncedLyrics: lrc })) });
         return Promise.resolve({ status: 200, body: cover });
@@ -188,12 +231,18 @@ async function carLyrics() {
     // as the car's full-screen mode shows the page (display.js, 1920 x 720 screen): scaled 1.165, 53 px more below
     const h = harness('aref_carlyrics', { signals, own: { scale: 1.165, ox: 70, oy: 36, extra: 53 } });
     await h.ready();
+    await h.shot('MAIN', 'hub-loading.png');
     await new Promise((r) => setTimeout(r, 2200));
     await h.shot('MAIN', 'hub.png');
     later = 1400;
     await new Promise((r) => setTimeout(r, 300));
     await h.shot('MAIN', 'hub.png');
     later = 0;
+    // English UI and the English BBC feeds
+    h.ctx.settings.set('language', 'en');
+    await new Promise((r) => setTimeout(r, 1200));
+    await h.shot('MAIN', 'hub-en.png');
+    h.ctx.settings.set('language', 'tr');
     h.ctx.settings.set('probe_tab', true);
     h.ctx.tab(1);
     await h.shot('MAIN', 'probe.png');
@@ -201,16 +250,19 @@ async function carLyrics() {
     await h.widget('widget.png');
     // the same card set with no uplink: news and weather come from the cache
     const cachedNews = { v: 1, fetchedAt: NOW - 120000, items: [
-        { title: 'Türkiye\'de elektrikli araç şarj ağı hızla büyüyor', link: '', category: 'GUNDEM', source: 'BBC TURKCE', published: NOW - 3600000 },
-        { title: 'Yerli yapay zeka modeli ilk kez açık kaynak olarak yayınlandı', link: '', category: 'TEKNOLOJI', source: 'WEBTEKNO', published: NOW - 7200000 },
+        { title: 'Türkiye\'de elektrikli araç şarj ağı hızla büyüyor', link: '', category: 'GÜNDEM', source: 'BBC TÜRKÇE', published: NOW - 3600000 },
+        { title: 'Yerli yapay zeka modeli ilk kez açık kaynak olarak yayınlandı', link: '', category: 'TEKNOLOJİ', source: 'WEBTEKNO', published: NOW - 7200000 },
         { title: 'Milli takım son dakika golüyle galibiyete uzandı', link: '', category: 'SPOR', source: 'AA SPOR', published: NOW - 9000000 },
+        { title: 'Kış öncesi doğal gaz ve elektrik faturalarında yeni dönem', link: '', category: 'GÜNDEM', source: 'BBC TÜRKÇE', published: NOW - 10800000 },
+        { title: 'Türkiye\'nin ilk kuantum haberleşme testi başarıyla tamamlandı', link: '', category: 'TEKNOLOJİ', source: 'WEBTEKNO', published: NOW - 12600000 },
     ] };
     const cachedWeather = { cityKey: 'ankara', city: 'Ankara', temp: 18, feels: 17.9, high: 22, low: 9, code: 1, isDay: 1, icon: 'partly', text: 'MAINLY CLEAR', utcOffsetSeconds: 10800, at: NOW - 120000 };
-    stubs['./http'] = { client: () => ({ online: () => false, request: () => Promise.reject(new Error('offline')) }) };
+    stubs['./http'] = { client: () => ({ online: () => false, request: () => Promise.resolve({ status: 200, body: Buffer.from('{}') }) }) };
     const h2 = harness('aref_carlyrics', { signals, files: { 'news.json': cachedNews, 'weather.json': cachedWeather }, own: { scale: 1.165, ox: 70, oy: 36, extra: 53 } });
     await h2.ready();
+    await new Promise((r) => setTimeout(r, 4200));
     later = 3200;
-    await new Promise((r) => setTimeout(r, 500));
+    await new Promise((r) => setTimeout(r, 200));
     await h2.shot('MAIN', 'hub-offline.png');
     later = 0;
     delete stubs['./http'];
