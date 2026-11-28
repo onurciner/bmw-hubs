@@ -37,7 +37,7 @@ const PaintIcon = require('./icons');
 const Clock = require('./clock');
 const Match = require('./galatasaray');
 
-const VERSION = '0.17.5';
+const VERSION = '0.18.0';
 const HOMEPAGE = 'https://github.com/arefahmad/idrive7-apps';
 const W = 1600, H = 520;
 const IFACES = [
@@ -623,14 +623,43 @@ mgu.run({
                 await ui.image('MAIN_GFX', cv);
             }));
 
-            /* ---------- home-screen widget: the song and the line playing ---------- */
+            /* ---------- home-screen widget: weather, match and news, cycling every 10 s ---------- */
+            const widgetAt = Date.now();
             HW.start(ctx, () => {
-                if (!cur) return { label: 'BMW HUBS', value: T('Su anda calan yok', 'Nothing playing'), sub: T('Telefonundan bir sarki baslat', 'Play a song on your phone'), small: ['BMW HUBS', T('Su anda calan yok', 'Nothing playing')] };
-                const lyr = lyricsNow();
-                let line = '';
-                if (lyr.state === 'synced') { const i = LyricsLib.lineAt(lyr.lines, position() + LEAD_MS); line = i >= 0 ? lyr.lines[i].text : ''; }
-                return { label: T('Simdi caliyor', 'Now playing'), value: cur.title, sub: line || cur.artist, sub2: line ? cur.artist : '',
-                    bar: cur.duration ? (position() - offset()) / cur.duration : null, small: [cur.title, line || cur.artist] };
+                const ascii = (s) => LyricsLib.fold(String(s || ''));
+                const wd = weather.state();
+                const d = Clock.local(Clock.offsetMinutes(settings.get('time_zone'), wd), Date.now());
+                const time = Clock.timeText(d, false);
+                const date = Clock.dateText(d, lang());
+                const phase = Math.floor((Date.now() - widgetAt) / 10000) % 3;
+                const fonts = { boldFont: F_BOLD, medFont: F_MED };
+                if (phase === 1) {
+                    const sc = match.data(), has = sc.away && sc.away !== 'NO MATCH';
+                    const detail = has ? sc.home + ' - ' + sc.away : T('MAÇ YOK', 'NO MATCH');
+                    const info = (sc.info ? sc.info + ' · ' : '') + time;
+                    return Object.assign(fonts, {
+                        label: T('MAÇ', 'MATCH'), value: sc.score, sub: detail, sub2: info,
+                        small: [ascii(detail + ' ' + sc.score), ascii(info)],
+                    });
+                }
+                if (phase === 2) {
+                    const item = news.current(1)[0];
+                    const value = item ? item.title : T('HABER YOK', 'NO NEWS');
+                    const source = item ? item.source : T('HABERLER ALINIYOR...', 'FETCHING NEWS...');
+                    return Object.assign(fonts, {
+                        label: T('HABERLER', 'NEWS') + (item && item.category ? ' · ' + item.category : ''),
+                        value: value, sub: source, sub2: time + ' · ' + date,
+                        small: [ascii(value), ascii(source + ' · ' + time)],
+                    });
+                }
+                const city = wd ? wd.city : '';
+                const temp = wd ? Math.round(wd.temp) + '°' : '--°';
+                const condition = wd ? (WeatherLib.textOf(wd.code, lang()) || wd.text) : T('HAVA DURUMU YOK', 'WEATHER UNAVAILABLE');
+                return Object.assign(fonts, {
+                    label: T('HAVA DURUMU', 'WEATHER') + (city ? ' · ' + city.toUpperCase() : ''),
+                    value: temp, sub: condition, sub2: time + ' · ' + date,
+                    small: [ascii(temp + ' · ' + condition), ascii(time + (city ? ' · ' + city.toUpperCase() : ''))],
+                });
             }, { fps: 1 });
 
             /* ---------- Probe: everything the car reports ---------- */

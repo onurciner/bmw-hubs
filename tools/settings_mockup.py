@@ -56,7 +56,7 @@ def main():
     d.text((116, 132), 'SETTINGS', font=font(11), fill=PURPLE)
     d.line([116, 154, 424, 154], fill=LINE, width=1)
     d.text((116, 180), 'Ayarlar', font=font(34), fill=TEXT)
-    d.text((116, 218), 'BMW HUBS  ·  0.17.5', font=font(12), fill=DIM)
+    d.text((116, 218), 'BMW HUBS  ·  0.18.0', font=font(12), fill=DIM)
     nav = [
         ('Language / Dil', 'Turkce', True),
         ('Media', 'Medium, English', False),

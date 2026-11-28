@@ -248,6 +248,11 @@ async function carLyrics() {
     await h.shot('MAIN', 'probe.png');
     h.ctx.tab(0);
     await h.widget('widget.png');
+    later = 10000;
+    await h.widget('widget-match.png');
+    later = 20000;
+    await h.widget('widget-news.png');
+    later = 0;
     // the same card set with no uplink: news and weather come from the cache
     const cachedNews = { v: 1, fetchedAt: NOW - 120000, items: [
         { title: 'Türkiye\'de elektrikli araç şarj ağı hızla büyüyor', link: '', category: 'GÜNDEM', source: 'BBC TÜRKÇE', published: NOW - 3600000 },

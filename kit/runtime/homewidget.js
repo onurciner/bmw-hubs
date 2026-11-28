@@ -36,8 +36,8 @@ function draw(cv, d, t) {
     const tone = d.tone === 'crit' ? (t.crit || '#ff3b30') : d.tone === 'warn' ? (t.warn || '#ffb31a') : (t.accent2 || t.accent || '#2fa8e8');
     cv.clear(t.bg || '#050506');
     cv.gradientRect(0, 0, WW, WH, [[0, t.panelTop || '#17181c'], [1, t.bg || '#050506']]);
-    const L = { literal: true }, B = { font: 'bold', literal: true };
-    cv.text(fit(cv, String(d.label || '').toUpperCase(), 14, w, B), x0, y0 + 20, 14, t.dim || '#8e9199', { font: 'bold', spacing: 1.5, literal: true });
+    const L = { literal: true, font: d.medFont || 'label' }, B = { font: d.boldFont || 'bold', literal: true };
+    cv.text(fit(cv, String(d.label || '').toUpperCase(), 14, w, B), x0, y0 + 20, 14, t.dim || '#8e9199', { font: d.boldFont || 'bold', spacing: 1.5, literal: true });
     let size = 44;
     while (size > 24 && cv.textWidth(String(d.value || ''), size, B) > w) size -= 2;
     cv.text(fit(cv, d.value, size, w, B), x0, y0 + 20 + 22 + size * 0.8, size, d.tone && d.tone !== 'ok' ? tone : (t.text || '#ffffff'), B);

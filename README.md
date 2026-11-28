@@ -6,7 +6,7 @@ One screen for the car: Turkish news on the left, the song playing in the middle
 clock side by side on the right. Three cards, Google Home style, for an iDrive 7 (MGU) head unit.
 
 The app installs through [mgu-store](https://github.com/robertnisipeanu/mgu-store) and is built from
-source on the head unit. Version `0.17.5`; package id `aref_carlyrics`, display name **BMW HUBS**.
+source on the head unit. Version `0.18.0`; package id `aref_carlyrics`, display name **BMW HUBS**.
 
 ## The three cards
 
