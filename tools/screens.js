@@ -84,6 +84,7 @@ function harness(id, opts) {
     (spec.settings || []).forEach((s) => { values[s.key] = s.default; });
     Object.assign(values, opts.settings || {});
     const settingsListeners = [];
+    let touchFn = null;
     const clicks = {}, loops = {}, images = {}, layout = [];
     let widgetFn = null;
     const ctx = {
@@ -100,7 +101,7 @@ function harness(id, opts) {
             if (opts.own) { r.own = true; r.place = { scale: opts.own.scale, ox: opts.own.ox, oy: opts.own.oy, full: true }; r.extra = opts.own.extra; r.chrome = { tabs: null }; }
             return r;
         },
-        hideButton() {}, onTab: (fn) => { ctx.tab = fn; },
+        hideButton() {}, onTab: (fn) => { ctx.tab = fn; }, onTouch: (fn) => { touchFn = fn; },
         onLayout: (fn) => layout.push(fn),
         signals: opts.signals || { watch: () => Promise.resolve({ available: false, error: 'PC' }), loadConfig: () => { throw new Error('PC'); } },
         loop: (name, fps, fn) => { loops[name] = fn; return { stop() {}, kick() {} }; },
@@ -118,6 +119,7 @@ function harness(id, opts) {
     return {
         ctx, clicks,
         ready: () => Promise.resolve(ctx.started).then(() => new Promise((r) => setTimeout(r, 50))),
+        touch: (phase, x, y) => { if (touchFn) touchFn(phase, x, y); },
         async widget(file) {
             const cv = await widgetFn({ spawnId: 1, big: true, visible: true });
             const out = path.join(ROOT, 'docs', 'screenshots', id);
@@ -243,6 +245,13 @@ async function carLyrics() {
     await new Promise((r) => setTimeout(r, 1200));
     await h.shot('MAIN', 'hub-en.png');
     h.ctx.settings.set('language', 'tr');
+    // swipe each column up: all-news, full lyrics, calendar
+    h.touch(1, 200, 300); h.touch(2, 200, 150); h.touch(3, 200, 150);
+    h.touch(1, 700, 300); h.touch(2, 700, 150); h.touch(3, 700, 150);
+    h.touch(1, 1200, 300); h.touch(2, 1200, 150); h.touch(3, 1200, 150);
+    later = 1000;
+    await h.shot('MAIN', 'hub-page2.png');
+    later = 0;
     h.ctx.settings.set('probe_tab', true);
     h.ctx.tab(1);
     await h.shot('MAIN', 'probe.png');

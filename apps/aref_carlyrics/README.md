@@ -1,9 +1,10 @@
 # BMW HUBS
 
 One screen for the car: the news on the left, the song playing in the middle, and the weather and clock
-side by side on the right. Three cards, Google Home style, built for an iDrive 7 head unit.
+side by side on the right. Three columns, each a vertical stack of cards, Google Home style, built for an
+iDrive 7 head unit.
 
-Version 0.18.0 · iDrive 7 · package `aref_carlyrics`
+Version 0.19.0 · iDrive 7 · package `aref_carlyrics`
 
 ## What it shows
 
@@ -33,6 +34,21 @@ News, weather, lyrics and covers are all cached in the app's data folder:
 The cards mark a cached answer as **CACHED** or **OFFLINE** instead of hiding it.
 
 ![BMW HUBS offline: cached news and weather, the clock still running](../../docs/screenshots/aref_carlyrics/hub-offline.png)
+
+## Card stacks
+
+Each column is its own vertical stack. Swipe a card up to reveal the next one, down to go back; the dots
+at the bottom show the position and the transition is animated.
+
+| Column | First card | Second card |
+|---|---|---|
+| Left | News | All cached headlines |
+| Middle | Now Playing | Full lyrics |
+| Right | Weather, clock and match | Calendar |
+
+The second cards:
+
+![The second card in each column](../../docs/screenshots/aref_carlyrics/hub-page2.png)
 
 ## Screens
 

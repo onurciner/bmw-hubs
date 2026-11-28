@@ -3,12 +3,13 @@
 ![BMW HUBS on the iDrive 7 centre screen](docs/screenshots/aref_carlyrics/hub-car.png)
 
 One screen for the car: Turkish news on the left, the song playing in the middle, and the weather and
-clock side by side on the right. Three cards, Google Home style, for an iDrive 7 (MGU) head unit.
+clock side by side on the right. Three columns, each a vertical stack of cards, Google Home style, for an
+iDrive 7 (MGU) head unit.
 
 The app installs through [mgu-store](https://github.com/robertnisipeanu/mgu-store) and is built from
-source on the head unit. Version `0.18.0`; package id `aref_carlyrics`, display name **BMW HUBS**.
+source on the head unit. Version `0.19.0`; package id `aref_carlyrics`, display name **BMW HUBS**.
 
-## The three cards
+## The three columns
 
 ### News
 
@@ -43,6 +44,19 @@ last weather answer, its city offset and the match are cached, so the clock and 
 
 The news, song, lyrics, weather and clock in these screenshots are made up. The screens are
 rendered on a PC from the app's own drawing code (`tools/screens.js`), not photos of a car.
+
+## Card stacks
+
+Each column is its own vertical stack. Swipe a card up to reveal the next one, down to go back; the two
+dots at the bottom show where in the stack you are. The transition is animated.
+
+| Column | First card | Second card |
+|---|---|---|
+| Left | News | All cached headlines |
+| Middle | Now Playing | Full lyrics |
+| Right | Weather, clock and match | Calendar |
+
+![The second card in each column](docs/screenshots/aref_carlyrics/hub-page2.png)
 
 ![BMW HUBS in English](docs/screenshots/aref_carlyrics/hub-en.png)
 

@@ -37,7 +37,7 @@ const PaintIcon = require('./icons');
 const Clock = require('./clock');
 const Match = require('./galatasaray');
 
-const VERSION = '0.18.0';
+const VERSION = '0.19.0';
 const HOMEPAGE = 'https://github.com/arefahmad/idrive7-apps';
 const W = 1600, H = 520;
 const IFACES = [
@@ -62,6 +62,7 @@ const IDLE_MS = 60000;
 const REPORT_MS = 60000;
 const CARD_R = 26, CARD_GAP = 14, PAD = 22;
 const LINE_HEIGHT = 1.5;          // line-height for the card's text blocks
+const V_GAP = 16, STACK_ANIM = 280; // vertical card stack gap and transition time
 const ACCENT_NEWS = '#ff8a65', ACCENT_WEATHER = '#5ec8ff', ACCENT_MEDIA = '#c9a7ff';
 const WHITE = '#ffffff';
 const DIM = '#9aa3b2';
@@ -396,6 +397,30 @@ mgu.run({
                 cv.text((st.count ? Math.min(news.index + 1, st.count) : 0) + ' / ' + st.count, x + PAD, y + h - 18, 10, DIM, { font: F_MED, literal: true });
             }
 
+            /** The news column's second card: every cached headline. */
+            function drawNewsAll(cv, x, y, w, h) {
+                cardBase(cv, x, y, w, h, ACCENT_NEWS);
+                const st = news.status(net.online()), right = newsStatus(), items = news.current(20);
+                cardHead(cv, x, y, w, T('TÜM HABERLER', 'ALL NEWS'), ACCENT_NEWS, '');
+                statusPill(cv, x + w - PAD, y + 22, right[0], right[1]);
+                if (!items.length) {
+                    cv.text(T('HABER YOK', 'NO NEWS'), x + PAD, y + 120, 24, G.withAlpha(WHITE, 0.55), { font: F_BOLD, literal: true });
+                    return;
+                }
+                let ty = y + 78;
+                for (let k = 0; k < items.length && ty < y + h - 36; k++) {
+                    const it = items[k];
+                    if (k > 0) cv.fillRect(x + PAD, ty - 9, w - 2 * PAD, 1, G.withAlpha(WHITE, 0.06));
+                    cv.text(it.category, x + PAD, ty, 9, ACCENT_NEWS, { font: F_BOLD, spacing: 1.3, literal: true });
+                    ty += 17;
+                    const rows = wrapRaw(cv, it.title, 15, w - 2 * PAD, 2, { font: F_MED });
+                    rows.forEach((r, j) => cv.text(r, x + PAD, ty + j * 22, 15, G.withAlpha(WHITE, 0.64), { font: F_MED, literal: true }));
+                    ty += rows.length * 22 + 4;
+                    cv.text(it.source + ' · ' + ago(it.published || st.fetchedAt), x + PAD, ty, 9, DIM, { font: F_MED, literal: true });
+                    ty += 24;
+                }
+            }
+
             function drawLyrics(cv, x, y, w, h, now) {
                 const st = lyricsNow();
                 if (settings.get('translation') !== 'off') translator.want(cur, st, net.online());
@@ -445,6 +470,19 @@ mgu.run({
                     x, y + 58, 15, G.withAlpha(WHITE, 0.3), { font: F_MED, literal: true });
             }
 
+            /** The media column's second card: a fuller lyrics page. */
+            function drawLyricsPage(cv, x, y, w, h, now) {
+                cardBase(cv, x, y, w, h, ACCENT_MEDIA);
+                cardHead(cv, x, y, w, T('SÖZLER', 'LYRICS'), ACCENT_MEDIA, '');
+                if (!cur) {
+                    cv.text(T('ŞARKI YOK', 'NO SONG'), x + PAD, y + 120, 24, G.withAlpha(WHITE, 0.55), { font: F_BOLD, literal: true });
+                    return;
+                }
+                cv.text(fit(cv, cur.title, 26, w - 2 * PAD, { font: F_BOLD }), x + PAD, y + 84, 26, WHITE, { font: F_BOLD, literal: true });
+                cv.text(fit(cv, cur.artist || '', 15, w - 2 * PAD, { font: F_MED }), x + PAD, y + 108, 15, G.withAlpha(WHITE, 0.56), { font: F_MED, literal: true });
+                drawLyrics(cv, x + PAD, y + 136, w - 2 * PAD - 10, h - 160, now);
+            }
+
             /** The standard cover when the song's own artwork is missing: a small BMW HUBS record. */
             function drawDefaultCover(cv, x, y, s) {
                 const cx = x + s / 2, cy = y + s / 2, r = s * 0.30;
@@ -480,6 +518,7 @@ mgu.run({
                     statusPill(cv, x + w - PAD - 42, y + 22, playing, cur.playing || !clk ? '#76d49b' : '#ffb74d');
                 }
                 settingsButton(cv, x + w - PAD - 30, y + 16, 30);
+                gearRect = { x: x + w - PAD - 30, y: y + 16, w: 30, h: 30 };
                 if (!cur) {
                     cv.text(T('Şu anda çalan yok', 'Nothing playing'), x + PAD, y + 115, 34, WHITE, { font: F_BOLD, literal: true });
                     wrapRaw(cv, T('Telefonunda bir şarkı başlat: CarPlay ile Apple Music veya Bluetooth ile herhangi bir uygulama. Kapak ve sözler burada görünür.', 'Play a song on your phone: Apple Music over CarPlay, or any app over Bluetooth. The cover and lyrics show here.'),
@@ -529,6 +568,7 @@ mgu.run({
             }
 
             let matchLogoRef = { gs: null, opp: null };
+            let gearRect = null;
             function drawMatchLogo(cv, side, x, y, size, abbr) {
                 const buf = match.logo(side), id = side === 'gs' ? 150 : 151;
                 if (buf) {
@@ -553,6 +593,24 @@ mgu.run({
                 cv.text(sc.score, pX + pW / 2, ly + 31, 38, WHITE, { font: F_BOLD, align: 'center', literal: true });
                 const info = sc.info || (sc.away === 'NO MATCH' ? T('MAÇ YOK', 'NO MATCH') : '');
                 if (info) cv.text(info, pX + pW / 2, ly + S + 18, 11, ACCENT_WEATHER, { font: F_MED, align: 'center', spacing: 0.8, literal: true });
+            }
+
+            /** The weather column's second card: the month calendar. */
+            function drawCalendarPage(cv, x, y, w, h, now) {
+                cardBase(cv, x, y, w, h, ACCENT_WEATHER);
+                cardHead(cv, x, y, w, T('TAKVİM', 'CALENDAR'), ACCENT_WEATHER, '');
+                const wd = weather.state();
+                const d = Clock.local(Clock.offsetMinutes(settings.get('time_zone'), wd), now);
+                cv.text(Clock.monthText(d, lang()).toUpperCase(), x + PAD, y + 86, 22, WHITE, { font: F_BOLD, spacing: 1.2, literal: true });
+                cv.text(fit(cv, Clock.dateText(d, lang()), 11, w - 2 * PAD - 150), x + w - PAD, y + 86, 11, DIM, { font: F_MED, align: 'right', literal: true });
+                const grid = Clock.monthGrid(d.year, d.month, d), cw = (w - 2 * PAD) / 7, rh = 32;
+                Clock.dayHeads(lang()).forEach((t, i) => cv.text(t, x + PAD + cw * i + cw / 2, y + 122, 11, G.withAlpha(WHITE, 0.35), { font: F_MED, align: 'center', literal: true }));
+                grid.forEach((c, i) => {
+                    const gx = x + PAD + cw * (i % 7) + cw / 2, gy = y + 144 + Math.floor(i / 7) * rh;
+                    if (c.other) { cv.text(String(c.day), gx, gy + 16, 12, G.withAlpha(WHITE, 0.16), { font: F_MED, align: 'center', literal: true }); return; }
+                    if (c.today) cv.circle(gx, gy + 7, 16, G.withAlpha(ACCENT_WEATHER, 0.20));
+                    cv.text(String(c.day), gx, gy + 16, 14, c.today ? ACCENT_WEATHER : G.withAlpha(WHITE, 0.74), { font: c.today ? F_BOLD : F_MED, align: 'center', literal: true });
+                });
             }
 
             function drawWeather(cv, x, y, w, h, now) {
@@ -584,7 +642,84 @@ mgu.run({
                 drawMatch(cv, x, y, w);
             }
 
-            ctx.loop('MAIN', 2, guard('main', async () => {
+            /* ---------- the three vertical card stacks ---------- */
+            const pageSets = [
+                [drawNews, drawNewsAll],
+                [drawMedia, drawLyricsPage],
+                [drawWeather, drawCalendarPage],
+            ];
+            const STACK_ACCENTS = [ACCENT_NEWS, ACCENT_MEDIA, ACCENT_WEATHER];
+            const stackState = [
+                { index: 0, off: 0, anim: null },
+                { index: 0, off: 0, anim: null },
+                { index: 0, off: 0, anim: null },
+            ];
+            const stackRects = [null, null, null];
+            let stackDrag = null;
+
+            function stackOffset(col, now) {
+                const st = stackState[col];
+                if (!st.anim) return st.off;
+                const p = Math.min(1, Math.max(0, (now - st.anim.at) / STACK_ANIM));
+                const off = st.anim.from + (st.anim.to - st.anim.from) * easeOut(p);
+                if (p >= 1) { st.index = st.anim.toIndex; st.off = 0; st.anim = null; }
+                busy(now + STACK_ANIM);
+                return p >= 1 ? 0 : off;
+            }
+
+            function stackDots(cv, x, y, w, h, n, index, accent) {
+                if (n < 2) return;
+                const cx = x + w / 2, cy = y + h - 13;
+                for (let i = 0; i < n; i++) cv.circle(cx + (i - (n - 1) / 2) * 10, cy, i === index ? 3 : 2, i === index ? accent : G.withAlpha(WHITE, 0.20));
+            }
+
+            function drawStack(cv, col, x, y, w, h, now) {
+                const st = stackState[col], pages = pageSets[col], off = stackOffset(col, now);
+                stackRects[col] = { x: x, y: y, w: w, h: h };
+                const page = (i, py) => { if (i >= 0 && i < pages.length) pages[i](cv, x, py, w, h, now); };
+                cv.clip(x - 3, y - 3, w + 6, h + 6);
+                if (off < 0) { page(st.index + 1, y + off + h + V_GAP); page(st.index, y + off); }
+                else if (off > 0) { page(st.index - 1, y + off - h - V_GAP); page(st.index, y + off); }
+                else page(st.index, y);
+                cv.noclip();
+                if (off === 0) stackDots(cv, x, y, w, h, pages.length, st.index, STACK_ACCENTS[col]);
+            }
+
+            FS.drag(ctx, (x, y) => {
+                if (stackDrag) return false;
+                for (let col = 0; col < 3; col++) {
+                    const r = stackRects[col];
+                    if (!r || x < r.x || x >= r.x + r.w || y < r.y || y >= r.y + r.h) continue;
+                    if (stackState[col].anim) return false;
+                    if (col === 1 && stackState[1].index === 0 && gearRect && x >= gearRect.x && x < gearRect.x + gearRect.w && y >= gearRect.y && y < gearRect.y + gearRect.h) return false;
+                    stackDrag = { col: col, startY: y };
+                    busy(Date.now() + STACK_ANIM);
+                    return true;
+                }
+                return false;
+            }, (phase, x, y) => {
+                if (!stackDrag) return;
+                const col = stackDrag.col, r = stackRects[col], st = stackState[col], pages = pageSets[col];
+                if (!r) { stackDrag = null; return; }
+                if (phase === 2) {
+                    const dy = y - stackDrag.startY;
+                    const up = st.index < pages.length - 1 ? r.h + V_GAP : r.h * 0.15;
+                    const down = st.index > 0 ? r.h + V_GAP : r.h * 0.15;
+                    st.off = Math.max(-up, Math.min(down, dy));
+                    busy(Date.now() + STACK_ANIM);
+                    return;
+                }
+                if (phase !== 3) return;
+                const threshold = Math.max(40, Math.min(90, r.h * 0.16));
+                let to = 0, toIndex = st.index;
+                if (st.off < -threshold && st.index < pages.length - 1) { to = -(r.h + V_GAP); toIndex = st.index + 1; }
+                else if (st.off > threshold && st.index > 0) { to = r.h + V_GAP; toIndex = st.index - 1; }
+                st.anim = { from: st.off, to: to, at: Date.now(), toIndex: toIndex };
+                st.off = 0; stackDrag = null;
+                busy(Date.now() + STACK_ANIM);
+            });
+
+            ctx.loop('MAIN', 6, guard('main', async () => {
                 if (probe) { await drawProbe(); return; }
                 const now = Math.floor(Date.now() / FRAME_MS) * FRAME_MS;
                 const t = Date.now(), fadingIn = ctx.display && ctx.display.fadeLevel && ctx.display.fadeLevel() < 1;
@@ -605,12 +740,12 @@ mgu.run({
                 if (cur) setBack(a, P, now);
                 pageBackdrop(cv, fullH);
                 // cards
-                // three equal cards: the song no longer gets a wider middle column
+                // three equal columns; each column is its own vertical stack of cards
                 const gap = CARD_GAP, cardW = (A.w - gap * 2) / 3;
                 const cy = A.y, ch = A.h;
-                drawNews(cv, A.x, cy, cardW, ch);
-                drawMedia(cv, A.x + cardW + gap, cy, cardW, ch, now);
-                drawWeather(cv, A.x + (cardW + gap) * 2, cy, cardW, ch, now);
+                drawStack(cv, 0, A.x, cy, cardW, ch, now);
+                drawStack(cv, 1, A.x + cardW + gap, cy, cardW, ch, now);
+                drawStack(cv, 2, A.x + (cardW + gap) * 2, cy, cardW, ch, now);
                 if (toast && Date.now() < toast.until) {
                     const tb = cv.fade(), tn = Date.now();
                     cv.fade(tb * Math.min(easeOut((tn - toast.at) / 250), easeOut((toast.until - tn) / 300)));

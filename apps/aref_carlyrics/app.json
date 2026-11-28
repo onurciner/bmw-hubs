@@ -1,8 +1,8 @@
 {
   "id": "aref_carlyrics",
   "title": "BMW HUBS",
-  "description": "Turkish or English news, weather, the next Galatasaray match and everything the car plays in one screen: three cards - left the latest politics, technology and sport headlines, in the middle the song with its cover, synced lyrics and progress, right the weather, clock and match scoreboard. The language setting switches the whole page and the news source language. News and weather are cached for offline driving. Read-only toward the car. Needs internet through the Store uplink for fresh news, weather, lyrics and artwork.",
-  "version": "0.18.0",
+  "description": "Turkish or English news, weather, the next Galatasaray match and everything the car plays in one screen: three columns, each a vertical stack of cards - left the latest politics, technology and sport headlines, in the middle the song with its cover, synced lyrics and progress, right the weather, clock and match scoreboard. Swipe a card up or down to move through each column. News and weather are cached for offline driving. Read-only toward the car. Needs internet through the Store uplink for fresh news, weather, lyrics and artwork.",
+  "version": "0.19.0",
   "vendor": "aref",
   "loggingId": "OAR1",
   "internet": true,
