@@ -1,0 +1,7 @@
+dist/
+oap-sdk/
+node_modules/
+*.log
+__pycache__/
+.idea/
+.DS_Store

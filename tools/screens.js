@@ -1,0 +1,225 @@
+'use strict';
+/**
+ * screens.js - renders each app's screens on a PC with made-up data, for the READMEs.
+ *
+ *   node tools/screens.js            -> docs/screenshots/<id>/*.png (outside apps/: the build would install them)
+ *
+ * It runs an app's real main.js and drawing code against stand-ins for the head unit: the kit's runtime
+ * (mgu.js: screens, buttons, settings), the car's signals (Car), the diagnostic link (Diag) and the
+ * network. The pictures are the app's own drawing, at the size it draws (1600 x 520); the values are
+ * invented. Nothing here is installed on the car.
+ */
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const Module = require('module');
+
+const ROOT = path.resolve(__dirname, '..');
+const RUNTIME = path.join(ROOT, 'kit', 'runtime');
+const { Canvas } = require(path.join(RUNTIME, 'canvas'));
+const { Recorder, play } = require(path.join(RUNTIME, 'record'));
+const themes = require(path.join(RUNTIME, 'themes'));
+
+/* the GPU renderer draws scaled pictures filtered: do the same here (bilinear) so the shots look as on the car */
+Canvas.prototype.drawImage = function (src, sw, sh, x, y, w, h) {
+    const x0 = Math.max(0, Math.round(x)), y0 = Math.max(0, Math.round(y)), x1 = Math.min(this.w, Math.round(x + w)), y1 = Math.min(this.h, Math.round(y + h));
+    const d = this.d, fx = sw / w, fy = sh / h;
+    for (let py = y0; py < y1; py++) {
+        const sy = Math.max(0, Math.min(sh - 1.001, (py - y + 0.5) * fy - 0.5)), ya = sy | 0, wy = sy - ya, yb = Math.min(sh - 1, ya + 1);
+        for (let px = x0; px < x1; px++) {
+            const sx = Math.max(0, Math.min(sw - 1.001, (px - x + 0.5) * fx - 0.5)), xa = sx | 0, wx = sx - xa, xb = Math.min(sw - 1, xa + 1), di = (py * this.w + px) * 4;
+            const v = [0, 0, 0, 0];
+            for (let c = 0; c < 4; c++) {
+                const p = (yy, xx) => { const q = src[(yy * sw + xx) * 4 + c]; return q === undefined ? 255 : q; };
+                v[c] = (p(ya, xa) * (1 - wx) + p(ya, xb) * wx) * (1 - wy) + (p(yb, xa) * (1 - wx) + p(yb, xb) * wx) * wy;
+            }
+            const k = v[3] / 255, q = 1 - k;
+            d[di] = v[0] * k + d[di] * q; d[di + 1] = v[1] * k + d[di + 1] * q; d[di + 2] = v[2] * k + d[di + 2] * q; d[di + 3] = 255;
+        }
+    }
+    return this;
+};
+
+/* ---------- module stand-ins ---------- */
+const stubs = {};          // './kit/<name>' -> exports
+let appDir = '';
+const resolve0 = Module._resolveFilename;
+Module._resolveFilename = function (req, parent, isMain, opts) {
+    if (stubs[req]) return 'stub:' + req;
+    if (req.indexOf('./kit/') === 0) return resolve0.call(this, path.join(RUNTIME, req.slice(6)), parent, isMain, opts);
+    // an app module required as './name': installed side by side on the car, kept in folders here
+    if (req.indexOf('./') === 0 && parent && parent.filename && (parent.filename.indexOf(appDir) === 0 || parent.filename.indexOf(path.join(ROOT, 'apps')) === 0)) {
+        const name = req.slice(2).replace(/\.js$/, '') + '.js';
+        const found = walk(appDir).find((f) => path.basename(f) === name);
+        if (found) return found;
+        // app.json "share": another app's module, installed beside the app's own
+        try {
+            const share = JSON.parse(fs.readFileSync(path.join(appDir, 'app.json'), 'utf8')).share || [];
+            const rel = share.find((r) => path.basename(r) === name);
+            if (rel) return path.join(ROOT, 'apps', rel);
+        } catch (e) { /* no app.json */ }
+    }
+    return resolve0.call(this, req, parent, isMain, opts);
+};
+const load0 = Module._load;
+Module._load = function (req, parent, isMain) {
+    if (stubs[req]) return stubs[req];
+    return load0.apply(this, arguments);
+};
+function walk(d) {
+    let out = [];
+    fs.readdirSync(d).forEach((n) => {
+        const p = path.join(d, n), st = fs.statSync(p);
+        if (st.isDirectory() && n !== 'screenshots') out = out.concat(walk(p)); else if (/\.js$/.test(n)) out.push(p);
+    });
+    return out;
+}
+
+/* ---------- a stand-in for the kit's runtime (mgu.run) ---------- */
+function harness(id, opts) {
+    const spec = JSON.parse(fs.readFileSync(path.join(ROOT, 'apps', id, 'app.json'), 'utf8'));
+    const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), id + '-'));
+    Object.keys(opts.files || {}).forEach((f) => fs.writeFileSync(path.join(dataDir, f), JSON.stringify(opts.files[f])));
+    const values = {};
+    (spec.settings || []).forEach((s) => { values[s.key] = s.default; });
+    Object.assign(values, opts.settings || {});
+    const clicks = {}, loops = {}, images = {}, layout = [];
+    let widgetFn = null;
+    const ctx = {
+        spec, dataDir, display: null,
+        log: { info() {}, warn() {}, error(m) { console.error(id + ': ' + m); }, debug() {} },
+        settings: { get: (k) => values[k], set: (k, v) => { values[k] = v; }, onChange() {} },
+        theme: () => themes.theme(values.theme),
+        canvas: (w, h) => {                     // what the car gives an app to draw on: a recording
+            const r = new Recorder(w, h);
+            if (opts.own) { r.own = true; r.place = { scale: opts.own.scale, ox: opts.own.ox, oy: opts.own.oy, full: true }; r.extra = opts.own.extra; r.chrome = { tabs: null }; }
+            return r;
+        },
+        hideButton() {}, onTab: (fn) => { ctx.tab = fn; },
+        onLayout: (fn) => layout.push(fn),
+        signals: opts.signals || { watch: () => Promise.resolve({ available: false, error: 'PC' }), loadConfig: () => { throw new Error('PC'); } },
+        loop: (name, fps, fn) => { loops[name] = fn; return { stop() {}, kick() {} }; },
+        widget: { loop: (fps, fn) => { widgetFn = fn; }, set() {}, onChange() {}, active: () => true },
+        ui: {
+            onClick: (b, fn) => { clicks[b] = fn; }, text() { return Promise.resolve(); }, visible() { return Promise.resolve(); },
+            open() { return Promise.resolve(); }, isVisible: () => true,
+            image: (name, cv) => { images[name] = cv; return Promise.resolve(); },
+        },
+    };
+    stubs['./kit/mgu'] = { run: (app) => { ctx.started = app.start(ctx); } };
+    appDir = path.join(ROOT, 'apps', id);
+    Object.keys(require.cache).forEach((k) => { if (k.indexOf(appDir) === 0) delete require.cache[k]; });
+    require(path.join(appDir, 'main.js'));
+    return {
+        ctx, clicks,
+        ready: () => Promise.resolve(ctx.started).then(() => new Promise((r) => setTimeout(r, 50))),
+        async widget(file) {
+            const cv = await widgetFn({ spawnId: 1, big: true, visible: true });
+            const out = path.join(ROOT, 'docs', 'screenshots', id);
+            fs.mkdirSync(out, { recursive: true });
+            fs.writeFileSync(path.join(out, file), cv.png(9));
+            console.log('wrote docs/screenshots/' + id + '/' + file);
+        },
+        async shot(screen, file) {
+            await loops[screen]();
+            const rec = images[screen + '_GFX'], extra = rec.extra || 0;
+            let cv = new Canvas(rec.w, rec.h + extra);
+            play(rec.words(), cv);                // played back into pixels, as the car does without the GPU renderer
+            if (rec.own) {                        // the part full-screen mode shows (display.js FULL.src)
+                const out = new Canvas(1576, rec.h + extra - 38);
+                for (let y = 0; y < out.h; y++) out.d.set(cv.d.subarray(((y + 38) * cv.w + 12) * 4, ((y + 38) * cv.w + 12 + 1576) * 4), y * out.w * 4);
+                cv = out;
+            }
+            const out = path.join(ROOT, 'docs', 'screenshots', id);
+            fs.mkdirSync(out, { recursive: true });
+            fs.writeFileSync(path.join(out, file), cv.png(9));
+            console.log('wrote docs/screenshots/' + id + '/' + file);
+        },
+    };
+}
+
+const NOW = Date.UTC(2026, 10, 6, 15, 42);
+const realNow = Date.now;
+let later = 0;                 // ms the clock has moved on (animations)
+Date.now = () => NOW + later;
+
+async function carLyrics() {
+    // made-up lyrics, news and weather for the previews: nobody's work
+    const lrc = ['[00:10.00]Headlights on the empty road', '[00:14.50]Counting every mile we owe', '[00:19.00]Radio low, the windows down and the city fading in the mirror',
+        '[00:23.50]Leaving all the lights of town', '[00:28.00]', '[00:31.00]And the night keeps rolling on', '[00:35.50]Like the last line of a song',
+        '[00:40.00]Hold on, hold on', '[00:44.00]We were never meant to stay'].join('\n');
+    const meta = [{ key: 'TITLE', value: { stringValue: 'Night Drive' } }, { key: 'ARTIST', value: { stringValue: 'Sample Artist' } }, { key: 'ALBUM', value: { stringValue: 'Demo Tapes' } }];
+    const signals = {
+        loadConfig: (iface) => (/MediaPlayer$/.test(iface) ? { instances: ['CarPlayMedia'], fields: { currentItemMetadata: {}, currentItemTime: {}, playerState: {}, playbackSpeed: {} } } : { instances: [], fields: {} }),
+        watch: (iface, inst, h) => {
+            if (inst === 'CarPlayMedia') { h.currentItemMetadata(meta); h.currentItemTime({ elapsed: 24900, total: 212000 }); h.playerState('PLAYER_STATE_PLAY'); h.playbackSpeed(1000); }
+            return Promise.resolve({ available: true, error: null });
+        },
+    };
+    const cover = fs.readFileSync(path.join(ROOT, 'test', 'fixtures', 'cover_demo.jpg'));
+    const rss = (category, titles) => '<?xml version="1.0"?><rss><channel>' + titles.map((t, i) =>
+        '<item><title>' + t + '</title><link>https://example.test/' + category + '/' + i + '</link><pubDate>Fri, 06 Nov 2026 ' + (14 - i) + ':10:00 GMT</pubDate></item>').join('') + '</channel></rss>';
+    const feeds = {
+        'feeds.bbci.co.uk/turkce/rss.xml': rss('gundem', [
+            'Türkiye\'de elektrikli araç şarj ağı hızla büyüyor',
+            'Şehirlerde yeni toplu taşıma planı: hatlar ve aktarma merkezleri değişiyor',
+            'Kış öncesi doğal gaz ve elektrik faturalarında yeni dönem']),
+        'www.webtekno.com/rss.xml': rss('teknoloji', [
+            'Yerli yapay zeka modeli ilk kez açık kaynak olarak yayınlandı',
+            'Yeni akıllı telefon çipi, oyunlarda pil ömrünü iki katına çıkarıyor',
+            'Türkiye\'nin ilk kuantum haberleşme testi başarıyla tamamlandı']),
+        'www.aa.com.tr/tr/rss/default?cat=spor': rss('spor', [
+            'Milli takım son dakika golüyle galibiyete uzandı',
+            'Süper Lig\'de zirve yarışı yeniden alevlendi',
+            'Genç yüzücü dünya şampiyonasında finale kaldı']),
+    };
+    const weather = {
+        latitude: 39.93, longitude: 32.86, utc_offset_seconds: 10800, timezone: 'Europe/Istanbul',
+        current: { temperature_2m: 18.4, apparent_temperature: 17.9, is_day: 1, weather_code: 1 },
+        daily: { temperature_2m_max: [22.1], temperature_2m_min: [9.4] },
+    };
+    stubs['./http'] = { client: () => ({ online: () => true, request: (m, host, p) => {
+        if (feeds[host + p] !== undefined) return Promise.resolve({ status: 200, body: Buffer.from(feeds[host + p]) });
+        if (host === 'api.open-meteo.com') return Promise.resolve({ status: 200, body: Buffer.from(JSON.stringify(weather)) });
+        if (host === 'itunes.apple.com') return Promise.resolve({ status: 200, body: Buffer.from(JSON.stringify({ results: [{ trackName: 'Night Drive', artistName: 'Sample Artist', artworkUrl100: 'https://is1-ssl.mzstatic.com/x/100x100bb.jpg' }] })) });
+        if (host === 'lrclib.net') return Promise.resolve({ status: 200, body: Buffer.from(JSON.stringify({ syncedLyrics: lrc })) });
+        return Promise.resolve({ status: 200, body: cover });
+    } }) };
+    // as the car's full-screen mode shows the page (display.js, 1920 x 720 screen): scaled 1.165, 53 px more below
+    const h = harness('aref_carlyrics', { signals, own: { scale: 1.165, ox: 70, oy: 36, extra: 53 } });
+    await h.ready();
+    await new Promise((r) => setTimeout(r, 2200));
+    await h.shot('MAIN', 'hub.png');
+    later = 1400;
+    await new Promise((r) => setTimeout(r, 300));
+    await h.shot('MAIN', 'hub.png');
+    later = 0;
+    h.ctx.settings.set('probe_tab', true);
+    h.ctx.tab(1);
+    await h.shot('MAIN', 'probe.png');
+    h.ctx.tab(0);
+    await h.widget('widget.png');
+    // the same card set with no uplink: news and weather come from the cache
+    const cachedNews = { v: 1, fetchedAt: NOW - 120000, items: [
+        { title: 'Türkiye\'de elektrikli araç şarj ağı hızla büyüyor', link: '', category: 'GUNDEM', source: 'BBC TURKCE', published: NOW - 3600000 },
+        { title: 'Yerli yapay zeka modeli ilk kez açık kaynak olarak yayınlandı', link: '', category: 'TEKNOLOJI', source: 'WEBTEKNO', published: NOW - 7200000 },
+        { title: 'Milli takım son dakika golüyle galibiyete uzandı', link: '', category: 'SPOR', source: 'AA SPOR', published: NOW - 9000000 },
+    ] };
+    const cachedWeather = { cityKey: 'ankara', city: 'Ankara', temp: 18, feels: 17.9, high: 22, low: 9, code: 1, isDay: 1, icon: 'partly', text: 'MAINLY CLEAR', utcOffsetSeconds: 10800, at: NOW - 120000 };
+    stubs['./http'] = { client: () => ({ online: () => false, request: () => Promise.reject(new Error('offline')) }) };
+    const h2 = harness('aref_carlyrics', { signals, files: { 'news.json': cachedNews, 'weather.json': cachedWeather }, own: { scale: 1.165, ox: 70, oy: 36, extra: 53 } });
+    await h2.ready();
+    later = 3200;
+    await new Promise((r) => setTimeout(r, 500));
+    await h2.shot('MAIN', 'hub-offline.png');
+    later = 0;
+    delete stubs['./http'];
+}
+
+(async () => {
+    const only = process.argv[2];
+    const all = { carlyrics: carLyrics };
+    for (const k of Object.keys(all)) if (!only || only === k) await all[k]();
+    Date.now = realNow;
+    setTimeout(() => process.exit(0), 100);
+})().catch((e) => { console.error(e.stack || e); process.exit(1); });

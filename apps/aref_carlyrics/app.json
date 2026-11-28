@@ -1,0 +1,329 @@
+{
+  "id": "aref_carlyrics",
+  "title": "BMW HUBS",
+  "description": "Turkish news, weather, calendar and everything the car plays in one screen: three cards - left the latest politics, technology and sport headlines, in the middle the song with its cover, synced lyrics and progress, right the weather, clock and a month calendar. News and weather are cached for offline driving. Read-only toward the car. Needs internet through the Store uplink for fresh news, weather, lyrics and artwork.",
+  "version": "0.14.1",
+  "vendor": "aref",
+  "loggingId": "OAR1",
+  "internet": true,
+  "startWidget": {
+    "comment": "Home-screen widget (kit/runtime/homewidget.js): the big size is a 384 x 256 picture main.js draws, the small size two text lines.",
+    "name": "BMW HUBS",
+    "layout": "LT_Table_OnlineApps_DriveRecorderWidget",
+    "image": "BackgroundImage1",
+    "size": [
+      384,
+      256
+    ],
+    "safe": [
+      0.09,
+      0.1
+    ],
+    "cells": {
+      "ErrorInfo": [
+        false,
+        "Bool"
+      ],
+      "background": [
+        true,
+        "Bool"
+      ],
+      "Title": [
+        "",
+        "Text"
+      ],
+      "ProgressbarVisible": [
+        false,
+        "Bool"
+      ],
+      "Progress": [
+        0,
+        "Float"
+      ],
+      "TextRecordings": [
+        "",
+        "Text"
+      ],
+      "TextCam": [
+        "",
+        "Text"
+      ],
+      "TimeElapsed": [
+        "",
+        "Text"
+      ],
+      "TimeRemaining": [
+        "",
+        "Text"
+      ]
+    }
+  },
+  "signals": {
+    "de.bmw.infotainment.a4a.carplay.CarPlayManager": "*",
+    "de.bmw.infotainment.entertainment.mediaplayer.MediaPlayer": "*",
+    "de.bmw.infotainment.hmi.hmimediastate.HmiMediaState": "*",
+    "de.bmw.infotainment.entertainment.dynamicmediaplayer.DynamicMediaPlayer": "*",
+    "org.genivi.am.commandinterface.CommandControl": {
+      "_optional": "BMW's volume bar shows over full screen",
+      "_instances": "1",
+      "_broadcasts": [
+        "volumeChanged"
+      ]
+    }
+  },
+  "screens": [
+    {
+      "name": "MAIN",
+      "kind": "canvas",
+      "title": "BMW HUBS",
+      "fullscreen": true,
+      "buttons": [
+        [
+          "BTN_SYNC",
+          "Song just started"
+        ],
+        [
+          "BTN_PROBE",
+          "Probe"
+        ],
+        [
+          "BTN_PAGE",
+          "Next page"
+        ],
+        [
+          "BTN_MORE",
+          "More"
+        ],
+        [
+          "BTN_SAVE",
+          "Save report"
+        ],
+        [
+          "BTN_SETTINGS",
+          "Settings"
+        ]
+      ],
+      "settingsTab": false
+    }
+  ],
+  "settings": [
+    {
+      "key": "lyrics_size",
+      "label": "Text size",
+      "type": "choice",
+      "default": "medium",
+      "options": [
+        [
+          "small",
+          "Small"
+        ],
+        [
+          "medium",
+          "Medium"
+        ],
+        [
+          "large",
+          "Large"
+        ],
+        [
+          "huge",
+          "Huge"
+        ]
+      ]
+    },
+    {
+      "key": "translation",
+      "label": "Translation (songs not in English)",
+      "type": "choice",
+      "default": "en",
+      "options": [
+        [
+          "off",
+          "Off"
+        ],
+        [
+          "en",
+          "English"
+        ],
+        [
+          "ro",
+          "Pronunciation"
+        ],
+        [
+          "both",
+          "Pronunciation and English"
+        ]
+      ]
+    },
+    {
+      "key": "offset",
+      "label": "Timing",
+      "type": "number",
+      "unit": "ms",
+      "default": 0,
+      "steps": [
+        -3000,
+        -2000,
+        -1500,
+        -1000,
+        -750,
+        -500,
+        -250,
+        0,
+        250,
+        500,
+        750,
+        1000,
+        1500,
+        2000,
+        3000
+      ]
+    },
+    {
+      "key": "weather_city",
+      "label": "Weather city",
+      "type": "choice",
+      "default": "ankara",
+      "options": [
+        [
+          "ankara",
+          "Ankara"
+        ],
+        [
+          "istanbul",
+          "Istanbul"
+        ],
+        [
+          "izmir",
+          "Izmir"
+        ],
+        [
+          "bursa",
+          "Bursa"
+        ],
+        [
+          "antalya",
+          "Antalya"
+        ],
+        [
+          "london",
+          "London"
+        ],
+        [
+          "berlin",
+          "Berlin"
+        ],
+        [
+          "newyork",
+          "New York"
+        ]
+      ]
+    },
+    {
+      "key": "time_zone",
+      "label": "Clock",
+      "type": "choice",
+      "default": "plus3",
+      "options": [
+        [
+          "auto",
+          "Auto (weather city)"
+        ],
+        [
+          "utc",
+          "UTC"
+        ],
+        [
+          "plus1",
+          "UTC+1"
+        ],
+        [
+          "plus2",
+          "UTC+2"
+        ],
+        [
+          "plus3",
+          "UTC+3"
+        ],
+        [
+          "plus4",
+          "UTC+4"
+        ],
+        [
+          "minus5",
+          "UTC-5"
+        ],
+        [
+          "minus8",
+          "UTC-8"
+        ]
+      ],
+      "reset": 1
+    },
+    {
+      "key": "probe_tab",
+      "label": "Show the Probe tab (what the car reports)",
+      "type": "bool",
+      "default": false,
+      "short": "Probe tab"
+    },
+    {
+      "key": "hide_back_arrow",
+      "label": "Hide BMW's < tab on the left",
+      "type": "bool",
+      "default": true,
+      "short": "No < tab"
+    },
+    {
+      "key": "hide_status_bar",
+      "label": "Full screen: hide BMW's top bar",
+      "type": "bool",
+      "default": true,
+      "short": "No top bar"
+    }
+  ],
+  "settingsPages": [
+    [
+      "MEDIA",
+      "Media",
+      [
+        "lyrics_size",
+        "translation",
+        "offset"
+      ]
+    ],
+    [
+      "WEATHER",
+      "Weather & clock",
+      [
+        "weather_city",
+        "time_zone"
+      ]
+    ],
+    [
+      "SCREEN",
+      "Screen",
+      [
+        "hide_status_bar",
+        "hide_back_arrow"
+      ]
+    ],
+    [
+      "MORE",
+      "More",
+      [
+        "probe_tab"
+      ]
+    ]
+  ],
+  "settingsMenu": "hmi",
+  "retiredSettings": [
+    "arrangement",
+    "style",
+    "bg_motion",
+    "bg_speed",
+    "cover_size",
+    "theme",
+    "word_highlight"
+  ]
+}

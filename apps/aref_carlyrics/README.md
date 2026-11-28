@@ -1,0 +1,118 @@
+# BMW HUBS
+
+One screen for the car: the news on the left, the song playing in the middle, and the weather, clock and
+calendar on the right. Three cards, Google Home style, built for an iDrive 7 head unit.
+
+Version 0.14.1 · iDrive 7 · package `aref_carlyrics`
+
+## What it shows
+
+- **News** - Turkish politics, technology and sport headlines from BBC Türkçe, Webtekno and Anadolu
+  Ajansı. The card changes every minute and keeps the cached headlines when the car is offline.
+- **Now playing** - the song, artist and album from BMW's own media interfaces, with the car's own cover
+  first and the online cover services behind it. The cover is blurred behind the whole card and sharp in
+  the corner; synced lyrics from LRCLIB glide line by line under the title, with the progress bar and
+  times below.
+- **Weather, clock and calendar** - current conditions, today's high and low and the chosen city from
+  Open-Meteo, the local time and a month calendar. The clock is the car's own clock; the default is
+  **UTC+3**, and the calendar still works with no internet.
+
+## Offline
+
+News, weather, lyrics and covers are all cached in the app's data folder:
+
+- **News** - the last merged RSS items (`news.json`) stay on the card; a failed refresh never clears them.
+- **Weather** - the last answer (`weather.json`) stays, with its age and the city's UTC offset.
+- **Lyrics** - LRCLIB answers are kept per song (`lyrics/`), so a song played before shows again offline.
+- **Covers** - the car's own `COVER_FILE` is used first; downloaded covers are kept on disk (`covers/`).
+
+The cards mark a cached answer as **CACHED** or **OFFLINE** instead of hiding it.
+
+![BMW HUBS offline: cached news and weather, the clock and calendar still running](../../docs/screenshots/aref_carlyrics/hub-offline.png)
+
+## Screens
+
+Rendered on a PC from the app's own drawing code with made-up data (`tools/screens.js`), not photos of a car.
+
+### The hub
+
+![BMW HUBS](../../docs/screenshots/aref_carlyrics/hub.png)
+
+The news, song, lyrics, weather, clock and calendar are made up.
+
+### On the centre screen
+
+![BMW HUBS on the iDrive 7 centre screen](../../docs/screenshots/aref_carlyrics/hub-car.png)
+
+A mockup at 1920 x 720: the app page inside the iDrive 7 screen, with the HMI's top strip and back column.
+
+### Probe
+
+![Probe](../../docs/screenshots/aref_carlyrics/probe.png)
+
+Every value the car sends from the CarPlay and media interfaces, and the card caches.
+
+### Home-screen widget
+
+![Home-screen widget](../../docs/screenshots/aref_carlyrics/widget.png)
+
+Add it to the iDrive home screen like BMW's own widgets: the song and the lyric line playing, with a
+progress bar. The small size shows the same as two lines of text.
+
+## Settings
+
+- **Media** - lyrics text size, translation, timing.
+- **Weather & clock** - weather city (Ankara, Istanbul, Izmir, Bursa, Antalya, London, Berlin, New York)
+  and clock offset (**UTC+3** by default; automatic from the weather city, UTC, or a fixed offset).
+- **Screen** - hide BMW's top bar and back arrow.
+- **More** - show the Probe tab.
+
+## How it reads the car
+
+The track comes from BMW's `MediaPlayer` interface (CarPlay is its instance `CarPlayMedia`):
+`currentItemMetadata` for the title, artist and album, `currentItemTime` for the time in the song, and
+`playerState` for play and pause. The app also subscribes to every field of `CarPlayManager`,
+`HmiMediaState` and `DynamicMediaPlayer`, for other sources. The **Probe** screen has three pages:
+
+- **Values the car sends:** every field and its latest value.
+- **Media interfaces in the catalog:** interfaces in the unit's SOME/IP catalog whose definitions name a
+  title, an artist or now-playing data.
+- **Subscriptions:** which interfaces answered, plus the news and weather cache state.
+
+**Save report** writes all of it to `bmw-hubs-probe.txt` in the app's data folder; it is also written
+every minute. A report from a car playing Apple Music tells the next version exactly which field to use.
+
+## Cover and lyrics sources
+
+1. the car's own `COVER_FILE` (the artwork the phone sent with the track; no internet needed);
+2. Apple's iTunes Search API;
+3. Deezer's public search;
+4. MusicBrainz, then the Cover Art Archive.
+
+Lyrics come from [LRCLIB](https://lrclib.net), a free, open database of synced lyrics. Songs that aren't
+in English can show their meaning in English under the current line, and the pronunciation in Latin
+letters (Settings -> Media -> Translation). The translations come from the app owner's own server: it
+needs a `translate.json` (server address and key) in the app's data folder, which only that server puts
+there. **Without it, nothing is sent anywhere and no translation shows.** A lyrics file that already has
+`translation` / `romanization` still shows them.
+
+## Safety
+
+Read-only toward the car: it subscribes to and reads fields, and never calls a method or writes a value.
+It draws only on the centre screen.
+
+## Install
+
+In the Store: **Settings > Add source**, type the repository that carries this app and pick its **main**
+branch. The head unit builds it from source. The app needs internet through the Store's uplink for fresh
+news, weather, lyrics and cover searches; without it the caches keep the last answers.
+
+## Credits
+
+The news and weather clients are adapted from [bmw-cluster](https://github.com/onurciner/bmw-cluster) (MIT).
+News sources: BBC Türkçe, Webtekno and Anadolu Ajansı; weather from Open-Meteo.
+The lyrics client (`stage/lyrics.js`) and the artwork resampling are from nickgcode's G's Music (MIT).
+The JPEG decoder (`vendor/jpeg_decoder.js`) is jpeg-js (BSD-3-Clause) with pdf.js's decoder core
+(Apache 2.0), as vendored in G's Music. The fonts in `data/fonts/` are baked from
+[Inter](https://github.com/rsms/inter) (SIL Open Font License 1.1, `data/fonts/LICENSE-Inter.txt`) by
+`tools/bake_fonts.py`. See `LICENSE`.

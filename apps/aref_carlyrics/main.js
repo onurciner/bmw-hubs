@@ -1,0 +1,694 @@
+'use strict';
+/**
+ * BMW HUBS - one screen for the car: news, the song playing, the weather, the clock and the calendar.
+ *
+ * Three cards, left to right:
+ *   NEWS     BBC technology / science / sport headlines, cached on the car and rotated every minute.
+ *   MEDIA    the song's own cover blurred behind the card, the cover, title, artist, synced lyrics and
+ *            progress. The track and its time come from BMW's own media interfaces; lyrics from LRCLIB;
+ *            the cover from the car's COVER_FILE first, then iTunes, Deezer and MusicBrainz.
+ *   WEATHER  Open-Meteo now / high / low, the local time and a month calendar. The clock is the car's
+ *            clock plus the weather answer's UTC offset (or the time_zone setting).
+ *
+ * News, weather, lyrics and covers are all kept on disk: with no internet the last answer stays on the
+ * card, with its age. Read-only toward the car: the app subscribes to and reads fields, never writes.
+ *
+ * Node 8 only (the car's 8.16.2): no ?. ?? import, object spread, flat(), class fields or optional catch
+ * binding. Nothing may throw out of a callback: every callback goes through guard().
+ */
+const fs = require('fs');
+const path = require('path');
+const mgu = require('./kit/mgu');
+const G = require('./kit/gauges');
+const FS = require('./kit/fullscreen');
+const record = require('./kit/record');
+const fonts = require('./kit/fonts');
+const pack = require('./kit/pack');
+const { Canvas } = require('./kit/canvas');
+const NP = require('./nowplaying');
+const LyricsLib = require('./lyrics');
+const ART = require('./artwork');
+const http = require('./http');
+const TR = require('./translate');
+const HW = require('./kit/homewidget');
+const NewsLib = require('./news');
+const WeatherLib = require('./weather');
+const PaintIcon = require('./icons');
+const Clock = require('./clock');
+
+const VERSION = '0.14.1';
+const HOMEPAGE = 'https://github.com/arefahmad/idrive7-apps';
+const W = 1600, H = 520;
+const IFACES = [
+    { iface: 'de.bmw.infotainment.a4a.carplay.CarPlayManager', instances: ['CarPlayManagerInst1'] },
+    { iface: 'de.bmw.infotainment.entertainment.mediaplayer.MediaPlayer', instances: [] },
+    { iface: 'de.bmw.infotainment.hmi.hmimediastate.HmiMediaState', instances: [] },
+    { iface: 'de.bmw.infotainment.entertainment.dynamicmediaplayer.DynamicMediaPlayer', instances: [] },
+];
+// pixel picture ids (record.setImage): two sets, so the last song's pictures stay while the new ones fade in over them
+const SLOTS = [{ art: 41, bg: 42, bg2: 43, blob: 44 }, { art: 61, bg: 62, bg2: 63, blob: 64 }];
+const ids = (a) => (a && a.ids) || SLOTS[0];
+const ICON_ID = 120, ICON_PX = 128;
+const ART_FADE_MS = 650;
+const LYR_IN_MS = 400;
+const SLOW_MS = 1000 / 30;
+const FRAME_MS = 1000 / 60;
+const LEAD_MS = 250;
+const NUDGE = 0.3;
+const SNAP_MS = 1500;
+const HOLD_MS = 4000;
+const IDLE_MS = 60000;
+const REPORT_MS = 60000;
+const CARD_R = 26, CARD_GAP = 14, PAD = 22;
+const ACCENT_NEWS = '#ff8a65', ACCENT_WEATHER = '#5ec8ff', ACCENT_MEDIA = '#c9a7ff';
+const WHITE = '#ffffff';
+const DIM = '#9aa3b2';
+const easeOut = (e) => 1 - Math.pow(1 - Math.max(0, Math.min(1, e)), 3);
+const mmss = (ms) => { const s2 = Math.max(0, Math.floor(ms / 1000)); return Math.floor(s2 / 60) + ':' + (s2 % 60 < 10 ? '0' : '') + (s2 % 60); };
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+
+/** Cut s to fit width w at size (an ellipsis when cut). */
+function fit(cv, s, size, w, opt) {
+    s = LyricsLib.fold(String(s || ''));
+    const o = Object.assign({ literal: true }, opt || {});
+    if (cv.textWidth(s, size, o) <= w) return s;
+    let lo = 0, hi = s.length;
+    while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (cv.textWidth(s.slice(0, mid) + '...', size, o) <= w) lo = mid; else hi = mid - 1; }
+    return s.slice(0, lo).replace(/\s+$/, '') + '...';
+}
+/** Word-wrap s to lines of at most w px (at most max lines; the last one cut). */
+function wrap(cv, s, size, w, max, opt) {
+    const o = Object.assign({ literal: true }, opt || {});
+    const words = LyricsLib.fold(String(s || '')).split(/\s+/).filter(Boolean), out = [];
+    let cur = '';
+    words.forEach((word) => {
+        const next = cur ? cur + ' ' + word : word;
+        if (!cur || cv.textWidth(next, size, o) <= w) cur = next; else { out.push(cur); cur = word; }
+    });
+    if (cur) out.push(cur);
+    if (max && out.length > max) { const rest = out.slice(max - 1).join(' '); out.length = max - 1; out.push(fit(cv, rest, size, w, opt)); }
+    return out;
+}
+/** Same as fit(), but keeps the letters: the news feeds are Turkish and the app font has Turkish glyphs. */
+function fitRaw(cv, s, size, w, opt) {
+    s = String(s || '');
+    const o = Object.assign({ literal: true }, opt || {});
+    if (cv.textWidth(s, size, o) <= w) return s;
+    let lo = 0, hi = s.length;
+    while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (cv.textWidth(s.slice(0, mid) + '...', size, o) <= w) lo = mid; else hi = mid - 1; }
+    return s.slice(0, lo).replace(/\s+$/, '') + '...';
+}
+/** Same as wrap(), but keeps Turkish letters (the news card). */
+function wrapRaw(cv, s, size, w, max, opt) {
+    const o = Object.assign({ literal: true }, opt || {});
+    const words = String(s || '').split(/\s+/).filter(Boolean), out = [];
+    let cur = '';
+    words.forEach((word) => {
+        const next = cur ? cur + ' ' + word : word;
+        if (!cur || cv.textWidth(next, size, o) <= w) cur = next; else { out.push(cur); cur = word; }
+    });
+    if (cur) out.push(cur);
+    if (max && out.length > max) { const rest = out.slice(max - 1).join(' '); out.length = max - 1; out.push(fitRaw(cv, rest, size, w, opt)); }
+    return out;
+}
+/** Colours for a song without artwork, from its name (each song its own). */
+function nameColours(seed) {
+    let h = 0;
+    for (let i = 0; i < seed.length; i++) h = (h * 31 + seed.charCodeAt(i)) >>> 0;
+    const hue = h % 360, hsl = (hh, ss, ll) => {
+        const a = ss * Math.min(ll, 1 - ll), f = (n) => { const k = (n + hh / 30) % 12; const v = Math.round(255 * (ll - a * Math.max(-1, Math.min(k - 3, 9 - k, 1)))); return ('0' + v.toString(16)).slice(-2); };
+        return '#' + f(0) + f(8) + f(4);
+    };
+    return { top: hsl(hue, 0.5, 0.24), bottom: hsl((hue + 35) % 360, 0.55, 0.08), glow: hsl((hue + 330) % 360, 0.7, 0.42), art1: hsl(hue, 0.6, 0.5), art2: hsl((hue + 45) % 360, 0.65, 0.28) };
+}
+function ago(ms) {
+    if (!ms) return '';
+    const s = Math.max(0, Math.floor((Date.now() - ms) / 1000));
+    if (s < 60) return 'just now';
+    if (s < 3600) return Math.floor(s / 60) + ' min ago';
+    if (s < 86400) return Math.floor(s / 3600) + ' h ago';
+    return Math.floor(s / 86400) + ' d ago';
+}
+function hexOf(rgb) {
+    const c = (v) => ('0' + Math.max(0, Math.min(255, Math.round(v))).toString(16)).slice(-2);
+    return '#' + c(rgb[0]) + c(rgb[1]) + c(rgb[2]);
+}
+/** Signed distance to a rounded rect (local helper for the cover mask). */
+function rrDist(dx, dy, hw, hh, r) {
+    const qx = Math.abs(dx) - (hw - r), qy = Math.abs(dy) - (hh - r);
+    const ox = Math.max(qx, 0), oy = Math.max(qy, 0);
+    return Math.sqrt(ox * ox + oy * oy) + Math.min(Math.max(qx, qy), 0) - r;
+}
+
+mgu.run({
+    async start(ctx) {
+        const { ui, settings, log } = ctx;
+        const guard = (name, fn) => function () {
+            try { return fn.apply(this, arguments); } catch (e) { log.error('error in ' + name + ': ' + (e && e.stack || e)); return undefined; }
+        };
+        try {
+            const net = http.client(ctx.dataDir);
+            const request = (m, h, p, hd, b) => net.request(m, h, p, hd, b);
+            const lyrics = new LyricsLib.Lyrics(request, log, 'BMW-HUBS/' + VERSION + ' (iDrive 7 head-unit app; ' + HOMEPAGE + ')', path.join(ctx.dataDir, 'lyrics'));
+            const artwork = new ART.Artwork(request, log, undefined, { dir: path.join(ctx.dataDir, 'covers') });
+            const translator = new TR.Translator((m, h, p, hd, b) => net.request(m, h, p, hd, b), log, ctx.dataDir, path.join(ctx.dataDir, 'lyrics'), LyricsLib.Lyrics.diskKey);
+            const np = new NP.NowPlaying(ctx.signals, log, IFACES);
+            const news = new NewsLib.News({ request: request, dataDir: ctx.dataDir }, log);
+            const weather = new WeatherLib.Weather({ request: request, dataDir: ctx.dataDir, city: settings.get('weather_city') }, log);
+            // Inter (OFL), the open look-alike of Apple's SF Pro: data/fonts/, baked by tools/bake_fonts.py
+            let F_BOLD = 'bold', F_MED = 'label';
+            try {
+                const dirs = [path.join(__dirname, 'fonts'), path.join(__dirname, 'data', 'fonts')];
+                const src = pack.open(fs.existsSync(dirs[0] + '.pack') || fs.existsSync(dirs[0]) ? dirs[0] : dirs[1]);
+                if (fonts.register('cl_bold', src.json('cl_bold.json'))) F_BOLD = 'cl_bold';
+                if (fonts.register('cl_med', src.json('cl_med.json'))) F_MED = 'cl_med';
+            } catch (e) { log.warn('fonts: ' + e.message); }
+            log.info('fonts: ' + F_BOLD + ', ' + F_MED);
+
+            // weather icons: white glyphs, uploaded once
+            PaintIcon.NAMES.forEach((name, i) => record.setImage(ICON_ID + i, ICON_PX, ICON_PX, PaintIcon.paintIcon(name, ICON_PX, ICON_PX, [255, 255, 255, 255])));
+            const iconId = (name) => ICON_ID + Math.max(0, PaintIcon.NAMES.indexOf(name));
+
+            let cur = null;
+            let clk = null;
+            let idle = false;
+            let startAt = Date.now();
+            let toast = null;
+            let catalog = { error: 'not read yet', hits: [], total: 0 };
+            const say = (text, ms) => { toast = { text: text, at: Date.now(), until: Date.now() + (ms || 3000) }; };
+            const clockAt = (now) => clk.pos + (clk.playing ? Math.min(now - clk.at, HOLD_MS) : 0);
+            const follow = () => {
+                const t = np.track();
+                if (!t) return;
+                const key = t.title + '|' + t.artist;
+                if (!cur || cur.key !== key) {
+                    const last = cur ? cur.duration : 0;
+                    cur = { key: key, title: t.title, artist: t.artist, album: t.album, duration: t.duration && t.duration !== last ? t.duration : 0, playing: true, since: Date.now(), lastLen: last };
+                    clk = null; startAt = Date.now();
+                    log.info('track: "' + t.title + '" by "' + t.artist + '" on "' + (t.album || '') + '" (' + Math.round((t.duration || 0) / 1000) + ' s) from ' + t.from);
+                }
+                if (t.duration && t.duration !== cur.duration) {
+                    const fresh = t.duration !== cur.lastLen || (t.position != null && t.position < 20000 && (t.positionAt || Date.now()) > cur.since);
+                    if (fresh) cur.duration = t.duration;
+                }
+                if (t.album) cur.album = t.album;
+                if (t.cover) cur.cover = t.cover;
+                const playing = t.direct ? !!t.playing : true;
+                cur.playing = playing;
+                if (t.position === null || t.position === undefined) return;
+                const at = t.positionAt || Date.now();
+                if (!clk) { clk = { pos: t.position, at: at, playing: playing, last: t.position }; return; }
+                if (t.position === clk.last && playing === clk.playing) return;
+                const predicted = clockAt(at), gap = t.position - predicted;
+                if (!playing || !clk.playing || Math.abs(gap) > SNAP_MS) clk.pos = t.position;
+                else clk.pos = predicted + gap * NUDGE;
+                clk.at = at; clk.playing = playing; clk.last = t.position;
+            };
+            np.onChange(guard('change', follow));
+            const lyricsNow = () => (!cur.duration && Date.now() - (cur.since || 0) < 3000 ? { state: 'loading' }
+                : lyrics.get({ title: cur.title, artist: cur.artist, album: cur.album, duration: cur.duration }));
+            const offset = () => Number(settings.get('offset')) || 0;
+            const position = (now) => (clk ? clockAt(now || Date.now()) : (now || Date.now()) - startAt) + offset();
+            const sync = () => { startAt = Date.now(); say('Synced: the song starts now'); };
+            ui.onClick('BTN_SYNC', guard('sync', sync));
+
+            /* artwork: uploaded to the renderer once per song */
+            let lastArt = null;
+            const slotVer = [null, null];
+            const artFor = () => {
+                if (!cur) return null;
+                const a = artwork.get({ title: cur.title, artist: cur.artist, album: cur.album, cover: cur.cover });
+                if (a.state !== 'ready') return (lastArt = null);
+                lastArt = a;
+                let k = slotVer.indexOf(a.ver);
+                if (k < 0) {
+                    k = back.a && back.a.ids === SLOTS[0] ? 1 : 0;
+                    const sl = SLOTS[k];
+                    record.setImage(sl.art, ART.ART_PX, ART.ART_PX, a.cover);
+                    record.setImage(sl.bg, ART.BG_W, ART.BG_H, a.blur);
+                    record.setImage(sl.bg2, ART.BG_W, ART.BG_H, a.blur2);
+                    (a.blobs || []).forEach((b, i) => record.setImage(sl.blob + i, ART.BLOB_PX, ART.BLOB_PX, b));
+                    slotVer[k] = a.ver;
+                }
+                a.ids = SLOTS[k];
+                return a;
+            };
+
+            /* ---------- smooth changes ---------- */
+            let back = { a: null, P: null, key: '' }, backPrev = null, backAt = 0;
+            let busyUntil = 0, lastDrawAt = 0;
+            const busy = (until) => { if (until > busyUntil) busyUntil = until; };
+            function setBack(a, P, now) {
+                const key = a ? 'a' + a.ver : 'p' + (cur ? cur.title + '|' + cur.artist : '');
+                if (key === back.key) { back.P = P; return; }
+                backPrev = back.key ? back : null;
+                back = { a: a, P: P, key: key }; backAt = now;
+                busy(now + ART_FADE_MS);
+            }
+            const backFade = (now) => (backPrev ? easeOut((now - backAt) / ART_FADE_MS) : 1);
+
+            /** A rounded, darkened copy of the cover's blurred backdrop, cached until the cover changes. */
+            let coverLay = { key: '', id: 70 };
+            function coverLayer(a, w, h) {
+                if (!a || !a.blur) return 0;
+                const key = a.ver + '|' + w + 'x' + h;
+                if (coverLay.key === key) return coverLay.id;
+                const c = new Canvas(w, h);
+                c.drawImage(a.blur, ART.BG_W, ART.BG_H, 0, 0, w, h);
+                c.fillRect(0, 0, w, h, '#00000055');
+                c.gradientRect(0, 0, w, h, [[0, '#05070acc'], [0.5, '#05070a99'], [1, '#05070aee']]);
+                const r = CARD_R, hw = w / 2, hh = h / 2;
+                for (let py = 0; py < h; py++) {
+                    for (let px = 0; px < w; px++) {
+                        const dist = rrDist(px + 0.5 - hw, py + 0.5 - hh, hw, hh, r);
+                        const cov = clamp(0.5 - dist, 0, 1);
+                        const i = (py * w + px) * 4 + 3;
+                        c.d[i] = Math.round(c.d[i] * cov);
+                    }
+                }
+                record.setImage(coverLay.id, w, h, c.d);
+                coverLay = { key: key, id: coverLay.id };
+                return coverLay.id;
+            }
+
+            /* ---------- the page ---------- */
+            FS.setup(ctx);
+            let probe = false;
+            let page = 0, vpage = 0;
+            const PAGES = ['Values the car sends', 'Media interfaces in the catalog', 'Subscriptions'];
+            if (ctx.onTab) ctx.onTab(guard('tab', (i) => { probe = i === 1; page = 0; vpage = 0; showButtons(); }));
+
+            function pageBackdrop(cv, fullH, a, P) {
+                cv.gradientRect(0, -160, W, fullH + 320, [[0, '#070a0f'], [0.55, '#0c1119'], [1, '#05070a']]);
+                if (a && a.blur) {
+                    const base = cv.fade();
+                    cv.alpha(0.28); cv.image(ids(a).bg, -40, -160, W + 80, fullH + 320); cv.alpha(1);
+                    cv.fade(base);
+                } else {
+                    for (let r = 420; r > 30; r -= 18) cv.circle(260, 90, r, G.withAlpha(P.glow, 0.012));
+                    for (let r = 360; r > 30; r -= 18) cv.circle(1380, fullH - 40, r, G.withAlpha(P.glow, 0.010));
+                }
+                cv.gradientRect(0, -160, W, 190, [[0, '#000000aa'], [1, '#00000000']]);
+                cv.gradientRect(0, fullH - 120, W, 280, [[0, '#00000000'], [1, '#000000bb']]);
+            }
+
+            function cardBase(cv, x, y, w, h, accent) {
+                for (let k = 3; k >= 1; k--) cv.roundRect(x - k * 2, y + k * 2, w + k * 4, h + k * 2, CARD_R + k * 2, G.withAlpha('#000000', 0.12 + k * 0.03));
+                cv.card(x, y, w, h, CARD_R, [[0, '#151b26'], [1, '#0a0d13']]);
+                cv.strokeRoundRect(x, y, w, h, CARD_R, 1, G.withAlpha(WHITE, 0.13));
+                cv.roundRect(x + PAD, y + 18, 34, 3, 1.5, accent);
+            }
+
+            function cardHead(cv, x, y, w, label, accent, right) {
+                cv.text(label, x + PAD, y + 32, 11, accent, { font: F_BOLD, spacing: 2, literal: true });
+                if (right) cv.text(right, x + w - PAD, y + 32, 10, DIM, { font: F_MED, align: 'right', spacing: 1, literal: true });
+                cv.fillRect(x + PAD, y + 42, w - 2 * PAD, 1, G.withAlpha(WHITE, 0.07));
+            }
+
+            function statusPill(cv, x, y, text, color) {
+                const o = { font: F_BOLD, literal: true }, tw = cv.textWidth(text, 9, o), w = tw + 22;
+                cv.roundRect(x - w, y, w, 18, 9, G.withAlpha(color, 0.13));
+                cv.circle(x - w + 8, y + 9, 3, color);
+                cv.text(text, x - w + 15, y + 12.5, 9, color, o);
+            }
+
+            function newsStatus() {
+                const st = news.status(net.online());
+                if (st.fetching) return ['UPDATING', ACCENT_NEWS];
+                if (!st.online && st.count) return ['CACHED', '#ffb74d'];
+                if (st.error && st.count) return ['CACHED', '#ffb74d'];
+                if (!st.online && !st.count) return ['OFFLINE', '#ff8a80'];
+                return ['LIVE', '#76d49b'];
+            }
+            function weatherStatus(w) {
+                if (!w) return net.online() ? ['UPDATING', ACCENT_WEATHER] : ['OFFLINE', '#ff8a80'];
+                if (!w.fresh) return ['CACHED', '#ffb74d'];
+                return [net.online() ? 'LIVE' : 'CACHED', net.online() ? '#76d49b' : '#ffb74d'];
+            }
+
+            function drawNews(cv, x, y, w, h) {
+                cardBase(cv, x, y, w, h, ACCENT_NEWS);
+                const st = news.status(net.online()), items = news.current(3), right = newsStatus();
+                cardHead(cv, x, y, w, 'NEWS', ACCENT_NEWS, '');
+                statusPill(cv, x + w - PAD, y + 17, right[0], right[1]);
+                let ty = y + 70;
+                if (!items.length) {
+                    cv.text(st.fetching ? 'FETCHING HEADLINES...' : 'NO HEADLINES YET', x + PAD, ty + 40, 20, WHITE, { font: F_BOLD, literal: true });
+                    wrap(cv, st.fetching ? 'The first answers are on their way.' : 'Connect the Store uplink once and the latest BBC headlines stay here for offline drives.',
+                        16, w - 2 * PAD, 4, { font: F_MED }).forEach((r, k) => cv.text(r, x + PAD, ty + 70 + k * 23, 16, DIM, { font: F_MED, literal: true }));
+                    return;
+                }
+                const main = items[0];
+                cv.text(main.category, x + PAD, ty, 10, ACCENT_NEWS, { font: F_BOLD, spacing: 1.5, literal: true });
+                cv.text(main.source, x + w - PAD, ty, 10, DIM, { font: F_MED, align: 'right', spacing: 1, literal: true });
+                ty += 26;
+                const rows = wrapRaw(cv, main.title, 25, w - 2 * PAD, 5, { font: F_BOLD });
+                rows.forEach((r, k) => cv.text(r, x + PAD, ty + k * 31, 25, k === rows.length - 1 && rows.length === 5 ? G.withAlpha(WHITE, 0.88) : WHITE, { font: F_BOLD, literal: true }));
+                ty += rows.length * 31 + 14;
+                cv.text(ago(main.published || st.fetchedAt), x + PAD, ty, 11, DIM, { font: F_MED, literal: true });
+                cv.fillRect(x + PAD, ty + 18, w - 2 * PAD, 1, G.withAlpha(WHITE, 0.08));
+                ty += 36;
+                items.slice(1).forEach((it, k) => {
+                    const before = ty;
+                    cv.text(it.category, x + PAD, ty, 9, k === 0 ? ACCENT_NEWS : DIM, { font: F_BOLD, spacing: 1.3, literal: true });
+                    ty += 13;
+                    const rr = wrapRaw(cv, it.title, 15, w - 2 * PAD, 2, { font: F_MED });
+                    rr.forEach((r, j) => cv.text(r, x + PAD, ty + j * 20, 15, k === 0 ? G.withAlpha(WHITE, 0.78) : G.withAlpha(WHITE, 0.55), { font: F_MED, literal: true }));
+                    ty += rr.length * 20 + 17;
+                    if (k === 0) cv.fillRect(x + PAD, before - 8, w - 2 * PAD, 1, G.withAlpha(WHITE, 0.04));
+                });
+                cv.text((st.count ? Math.min(news.index + 1, st.count) : 0) + ' / ' + st.count, x + PAD, y + h - 18, 10, DIM, { font: F_MED, literal: true });
+            }
+
+            function drawLyrics(cv, x, y, w, h, now) {
+                const st = lyricsNow();
+                if (settings.get('translation') !== 'off') translator.want(cur, st, net.online());
+                if (st.state === 'synced' && st.lines.length) {
+                    const p = position(now) + LEAD_MS, i = LyricsLib.lineAt(st.lines, p);
+                    const size = ({ small: 25, medium: 29, large: 33, huge: 37 })[settings.get('lyrics_size')] || 29;
+                    const lh = Math.round(size * 1.2), psize = Math.round(size * 0.66), nsize = Math.round(size * 0.72);
+                    let at = y;
+                    if (i > 0) {
+                        cv.text(fit(cv, st.lines[i - 1].text, psize, w), x, at + psize, psize, G.withAlpha(WHITE, 0.23), { font: F_MED, literal: true });
+                        at += Math.round(psize * 1.45);
+                    }
+                    if (i >= 0) {
+                        const rows = wrap(cv, st.lines[i].text, size, w, 2, { font: F_BOLD });
+                        if (rows.length) rows.forEach((r, k) => cv.text(r, x, at + size + k * lh, size, WHITE, { font: F_BOLD, literal: true }));
+                        else cv.text('· · ·', x, at + size, size, G.withAlpha(WHITE, 0.32), { font: F_BOLD, literal: true });
+                        at += Math.max(1, rows.length) * lh + 12;
+                        const mode = settings.get('translation') || 'en', ln = st.lines[i];
+                        const sub = mode !== 'off' && (mode === 'ro' || mode === 'both') && ln.ro ? ln.ro
+                            : mode !== 'off' && (mode === 'en' || mode === 'both') && ln.tr ? ln.tr : '';
+                        if (sub) { cv.text(fit(cv, sub, 15, w), x, at + 14, 15, G.withAlpha(WHITE, 0.5), { font: F_MED, literal: true }); at += 26; }
+                        at += 8;
+                    } else {
+                        cv.text('...', x, at + size, size, G.withAlpha(WHITE, 0.35), { font: F_BOLD, literal: true });
+                        at += Math.round(size * 1.55);
+                    }
+                    for (let j = Math.max(0, i + 1); j < Math.min(st.lines.length, i + 4); j++) {
+                        if (at > y + h - 12) break;
+                        const rows = wrap(cv, st.lines[j].text, nsize, w, 1, { font: F_MED });
+                        rows.forEach((r, k) => cv.text(r, x, at + nsize + k * Math.round(nsize * 1.2), nsize, G.withAlpha(WHITE, 0.36), { font: F_MED, literal: true }));
+                        at += rows.length * Math.round(nsize * 1.2) + 12;
+                    }
+                    return;
+                }
+                if (st.state === 'plain') {
+                    cv.text('LYRICS (NOT SYNCED)', x, y + 16, 9, DIM, { font: F_BOLD, spacing: 1.5, literal: true });
+                    st.text.filter(Boolean).slice(0, 4).forEach((s, k) => cv.text(fit(cv, s, 19, w), x, y + 48 + k * 26, 19, G.withAlpha(WHITE, k ? 0.5 : 0.9), { font: F_MED, literal: true }));
+                    return;
+                }
+                const msg = st.state === 'loading' ? 'Finding the lyrics...'
+                    : st.state === 'none' ? 'No lyrics for this song'
+                        : st.state === 'instrumental' ? 'Instrumental'
+                            : st.state === 'undrawable' ? 'Lyrics in letters this app cannot draw'
+                                : 'Can\'t reach the lyrics';
+                cv.text(msg, x, y + 30, 22, G.withAlpha(WHITE, 0.55), { font: F_BOLD, literal: true });
+                if (st.state === 'error' || st.state === 'none') cv.text(net.online() ? 'LRCLIB has no answer yet; it will try again.' : 'Offline: the lyrics show again when the Store uplink is back.',
+                    x, y + 58, 15, G.withAlpha(WHITE, 0.3), { font: F_MED, literal: true });
+            }
+
+            function drawMedia(cv, x, y, w, h, now) {
+                cardBase(cv, x, y, w, h, ACCENT_MEDIA);
+                const a = artFor(), P = cur ? nameColours(cur.title + cur.artist) : nameColours('BMW HUBS');
+                const bgImg = coverLayer(a, w, h);
+                if (bgImg) {
+                    cv.image(bgImg, x, y, w, h);
+                    cv.strokeRoundRect(x, y, w, h, CARD_R, 1, G.withAlpha(WHITE, 0.13));
+                }
+                cv.roundRect(x + PAD, y + 18, 34, 3, 1.5, ACCENT_MEDIA);
+                cardHead(cv, x, y, w, 'NOW PLAYING', ACCENT_MEDIA, '');
+                if (cur) {
+                    const playing = !clk ? 'TIMED' : (cur.playing ? 'PLAYING' : 'PAUSED');
+                    statusPill(cv, x + w - PAD, y + 17, playing, cur.playing || !clk ? '#76d49b' : '#ffb74d');
+                }
+                if (!cur) {
+                    cv.text('Nothing playing', x + PAD, y + 115, 34, WHITE, { font: F_BOLD, literal: true });
+                    wrap(cv, 'Play a song on your phone: Apple Music over CarPlay, or any app over Bluetooth. The cover and lyrics show here.',
+                        19, w - 2 * PAD, 3, { font: F_MED }).forEach((r, k) => cv.text(r, x + PAD, y + 150 + k * 27, 19, G.withAlpha(WHITE, 0.55), { font: F_MED, literal: true }));
+                    cv.text('NEWS  ·  WEATHER  ·  CALENDAR', x + PAD, y + h - 22, 9, G.withAlpha(WHITE, 0.25), { font: F_BOLD, spacing: 2, literal: true });
+                    return;
+                }
+                const S = 174, cx = x + PAD, cy = y + 62;
+                for (let k = 1; k <= 5; k++) cv.roundRect(cx - k * 3, cy + 6 + k, S + k * 6, S + k * 2, 16 + k * 3, G.withAlpha('#000000', 0.07));
+                const sl = ids(a);
+                if (a) cv.image(sl.art, cx, cy, S, S);
+                else {
+                    cv.card(cx, cy, S, S, 14, [[0, P.art1], [1, P.art2]]);
+                    const ini = LyricsLib.fold(cur.title).split(/\s+/).filter(Boolean).slice(0, 2).map((z) => z[0]).join('').toUpperCase();
+                    cv.text(ini, cx + S / 2, cy + S / 2 + S * 0.11, Math.round(S * 0.32), G.withAlpha(WHITE, 0.9), { font: F_BOLD, align: 'center', literal: true });
+                }
+                const tx = cx + S + 24, tw = x + w - PAD - tx;
+                cv.text(fit(cv, cur.title, 32, tw, { font: F_BOLD }), tx, cy + 46, 32, WHITE, { font: F_BOLD, literal: true });
+                cv.text(fit(cv, cur.artist || '', 21, tw, { font: F_MED }), tx, cy + 78, 21, G.withAlpha(WHITE, 0.66), { font: F_MED, literal: true });
+                if (cur.album) cv.text(fit(cv, cur.album, 15, tw, { font: F_MED }), tx, cy + 104, 15, G.withAlpha(WHITE, 0.38), { font: F_MED, literal: true });
+                cv.text(net.online() ? 'COVER: CAR / APPLE / DEEZER / MUSICBRAINZ' : (a ? 'COVER: CACHED' : 'COVER: OFFLINE'), tx, cy + 140, 8, G.withAlpha(WHITE, 0.25), { font: F_MED, spacing: 1, literal: true });
+                // lyrics, under the cover
+                const lx = x + PAD, ly = cy + S + 32, lw = w - 2 * PAD, lh = h - (ly - y) - 54;
+                cv.clip(lx - 2, ly - 8, lw + 4, lh + 8);
+                drawLyrics(cv, lx, ly, lw, lh, now);
+                cv.noclip();
+                // progress
+                const pos = Math.max(0, position(now) - offset()), dur = cur.duration || 0, py = y + h - 44;
+                cv.roundRect(lx, py, lw, 5, 2.5, G.withAlpha(WHITE, 0.18));
+                if (dur) cv.roundRect(lx, py, Math.max(5, Math.min(1, pos / dur) * lw), 5, 2.5, G.withAlpha(WHITE, 0.92));
+                cv.text(mmss(pos), lx, py + 24, 12, G.withAlpha(WHITE, 0.5), { font: F_MED, literal: true });
+                if (dur) cv.text('-' + mmss(dur - pos), lx + lw, py + 24, 12, G.withAlpha(WHITE, 0.5), { font: F_MED, align: 'right', literal: true });
+            }
+
+            function drawCalendar(cv, x, y, w, d) {
+                const grid = Clock.monthGrid(d.year, d.month, d), cw = w / 7, rh = 18;
+                cv.text(Clock.monthText(d).toUpperCase(), x, y, 12, WHITE, { font: F_BOLD, spacing: 1.2, literal: true });
+                const days = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
+                days.forEach((t, i) => cv.text(t, x + cw * i + cw / 2, y + 20, 9, G.withAlpha(WHITE, 0.35), { font: F_MED, align: 'center', literal: true }));
+                grid.forEach((c, i) => {
+                    const gx = x + cw * (i % 7) + cw / 2, gy = y + 34 + Math.floor(i / 7) * rh;
+                    if (c.other) { cv.text(String(c.day), gx, gy + 12, 10, G.withAlpha(WHITE, 0.16), { font: F_MED, align: 'center', literal: true }); return; }
+                    if (c.today) cv.circle(gx, gy + 5, 10, G.withAlpha(ACCENT_WEATHER, 0.22));
+                    cv.text(String(c.day), gx, gy + 12, 10, c.today ? ACCENT_WEATHER : G.withAlpha(WHITE, 0.72), { font: c.today ? F_BOLD : F_MED, align: 'center', literal: true });
+                });
+            }
+
+            function drawWeather(cv, x, y, w, h, now) {
+                cardBase(cv, x, y, w, h, ACCENT_WEATHER);
+                const wd = weather.state(), right = weatherStatus(wd);
+                cardHead(cv, x, y, w, 'WEATHER', ACCENT_WEATHER, '');
+                statusPill(cv, x + w - PAD, y + 17, right[0], right[1]);
+                let ty = y + 70;
+                if (wd) {
+                    cv.text(wd.city.toUpperCase(), x + PAD, ty + 4, 10, G.withAlpha(WHITE, 0.45), { font: F_BOLD, spacing: 1.5, literal: true });
+                    cv.image(iconId(wd.icon), x + PAD - 2, ty + 16, 94, 94);
+                    cv.text(Math.round(wd.temp) + '°', x + PAD + 106, ty + 84, 62, WHITE, { font: F_BOLD, literal: true });
+                    cv.text(wd.text, x + PAD, ty + 126, 11, G.withAlpha(WHITE, 0.62), { font: F_MED, spacing: 1.2, literal: true });
+                    cv.text('H ' + (wd.high == null ? '--' : Math.round(wd.high) + '°') + '   L ' + (wd.low == null ? '--' : Math.round(wd.low) + '°'), x + PAD, ty + 148, 12, G.withAlpha(WHITE, 0.42), { font: F_MED, literal: true });
+                } else {
+                    cv.text('--°', x + PAD, ty + 76, 62, G.withAlpha(WHITE, 0.5), { font: F_BOLD, literal: true });
+                    cv.text('WEATHER UNAVAILABLE', x + PAD, ty + 126, 11, G.withAlpha(WHITE, 0.45), { font: F_MED, spacing: 1.2, literal: true });
+                    cv.text('The last answer shows here offline.', x + PAD, ty + 148, 12, G.withAlpha(WHITE, 0.3), { font: F_MED, literal: true });
+                }
+                // clock
+                const d = Clock.local(Clock.offsetMinutes(settings.get('time_zone'), wd), now);
+                const cy = y + 242;
+                cv.text('LOCAL TIME', x + PAD, cy, 9, G.withAlpha(WHITE, 0.32), { font: F_BOLD, spacing: 1.5, literal: true });
+                cv.text(Clock.timeText(d, false), x + PAD, cy + 48, 56, WHITE, { font: F_BOLD, literal: true });
+                cv.text(Clock.dateText(d), x + PAD, cy + 76, 14, G.withAlpha(WHITE, 0.56), { font: F_MED, literal: true });
+                cv.fillRect(x + PAD, y + 332, w - 2 * PAD, 1, G.withAlpha(WHITE, 0.08));
+                drawCalendar(cv, x + PAD, y + 352, w - 2 * PAD, d);
+                cv.text(wd ? 'UPDATED ' + ago(wd.at).toUpperCase() : 'CACHED WHEN ONLINE', x + PAD, y + h - 16, 8, G.withAlpha(WHITE, 0.24), { font: F_MED, spacing: 1, literal: true });
+            }
+
+            ctx.loop('MAIN', 2, guard('main', async () => {
+                if (probe) { await drawProbe(); return; }
+                const now = Math.floor(Date.now() / FRAME_MS) * FRAME_MS;
+                const t = Date.now(), fadingIn = ctx.display && ctx.display.fadeLevel && ctx.display.fadeLevel() < 1;
+                const quick = t < busyUntil || fadingIn || (toast && t < toast.until + 50 && (t - toast.at < 300 || toast.until - t < 350));
+                if (!quick && t - lastDrawAt < SLOW_MS - 4) return;
+                lastDrawAt = t;
+                const cv = ctx.canvas(W, H), A0 = FS.area(cv), fullH = H + (cv.extra || 0);
+                if (!!A0.own !== ownNow) {
+                    ownNow = !!A0.own;
+                    if (ownNow && ctx.display && ctx.display._hmiBar) { ctx.display.hmiBarHidden = null; try { ctx.display._hmiBar(); } catch (e) { /* older kit */ } }
+                    else if (!ownNow) { shownKey = ''; showButtons(true); }
+                }
+                const SIDE = A0.own ? 0 : 72, A = Object.assign({}, A0, { x: A0.x + SIDE, w: A0.w - SIDE });
+                if (cv.chrome) G.frame(cv, ctx.theme(), settings.get('probe_tab') ? ['Hub', 'Probe'] : [], 0, []);
+                if (!cur) follow();
+                const P = cur ? nameColours(cur.title + cur.artist) : nameColours('BMW HUBS');
+                const a = cur ? artFor() : null;
+                if (cur) setBack(a, P, now);
+                pageBackdrop(cv, fullH, back.a, back.P || P);
+                // cards
+                const gap = CARD_GAP, leftW = Math.round(A.w * 0.225), rightW = Math.round(A.w * 0.255);
+                const centerW = A.w - leftW - rightW - gap * 2;
+                const cy = A.y, ch = A.h;
+                drawNews(cv, A.x, cy, leftW, ch);
+                drawMedia(cv, A.x + leftW + gap, cy, centerW, ch, now);
+                drawWeather(cv, A.x + leftW + gap + centerW + gap, cy, rightW, ch, now);
+                if (toast && Date.now() < toast.until) {
+                    const tb = cv.fade(), tn = Date.now();
+                    cv.fade(tb * Math.min(easeOut((tn - toast.at) / 250), easeOut((toast.until - tn) / 300)));
+                    const TO = { font: F_MED, literal: true }, s = fit(cv, toast.text, 16, 620, TO), w = cv.textWidth(s, 16, TO) + 40, ty = A.bottom - 46;
+                    cv.roundRect((W - w) / 2, ty, w, 34, 17, '#000000cc');
+                    cv.strokeRoundRect((W - w) / 2, ty, w, 34, 17, 1, G.withAlpha(WHITE, 0.22));
+                    cv.text(s, W / 2, ty + 22, 16, WHITE, Object.assign({ align: 'center' }, TO));
+                    cv.fade(tb);
+                }
+                await ui.image('MAIN_GFX', cv);
+            }));
+
+            /* ---------- home-screen widget: the song and the line playing ---------- */
+            HW.start(ctx, () => {
+                if (!cur) return { label: 'BMW HUBS', value: 'Nothing playing', sub: 'Play a song on your phone', small: ['BMW HUBS', 'Nothing playing'] };
+                const lyr = lyricsNow();
+                let line = '';
+                if (lyr.state === 'synced') { const i = LyricsLib.lineAt(lyr.lines, position() + LEAD_MS); line = i >= 0 ? lyr.lines[i].text : ''; }
+                return { label: 'Now playing', value: cur.title, sub: line || cur.artist, sub2: line ? cur.artist : '',
+                    bar: cur.duration ? (position() - offset()) / cur.duration : null, small: [cur.title, line || cur.artist] };
+            }, { fps: 1 });
+
+            /* ---------- Probe: everything the car reports ---------- */
+            let shownKey = '';
+            let ownNow = false;
+            const showButtons = (force) => {
+                if (ownNow) return;
+                const key = probe + '|' + !!clk;
+                if (key === shownKey && !force) return;
+                shownKey = key;
+                ['BTN_PAGE', 'BTN_MORE', 'BTN_SAVE'].forEach((b) => ui.visible(b, probe));
+                ui.visible('BTN_SYNC', !probe && !clk);
+                ui.text('BTN_PROBE', probe ? 'Hub' : 'Probe');
+            };
+            ctx.onLayout(guard('layout', () => showButtons(true)));
+            showButtons();
+            setInterval(guard('buttons', () => { if (!idle) showButtons(); }), 3000);
+            ui.onClick('BTN_PROBE', guard('probe', () => { probe = !probe; page = 0; vpage = 0; showButtons(); }));
+            const nextPage = () => { page = (page + 1) % PAGES.length; vpage = 0; };
+            ui.onClick('BTN_PAGE', guard('page', nextPage));
+            ui.onClick('BTN_MORE', guard('more', () => { vpage++; }));
+            const report = () => {
+                const L = ['BMW HUBS ' + VERSION + ' probe, ' + new Date().toISOString(), ''];
+                L.push('== track picked: ' + (cur ? JSON.stringify(cur) : 'none') + (clk ? ', clock ' + JSON.stringify(clk) : ', no time from the car'), '');
+                L.push('== subscriptions');
+                np.status().forEach((s) => L.push(s.iface + ' / ' + s.instance + ': ' + (s.available ? 'available' : 'not available') + ', ' + s.fields + ' fields' + (s.error ? ', error ' + s.error : '')));
+                L.push('', '== values (newest first)');
+                np.values().forEach((v) => L.push(v.key + ' = ' + v.text + (v.changes ? '  (' + v.changes + ' changes)' : '')));
+                L.push('', '== weather');
+                const wd = weather.state();
+                L.push(wd ? JSON.stringify(wd) : 'no cached answer');
+                L.push('', '== news');
+                const ns = news.status(net.online());
+                L.push(JSON.stringify(ns));
+                news.current(5).forEach((it) => L.push('- ' + it.category + ': ' + it.title));
+                L.push('', '== catalog (' + (catalog.error ? 'error ' + catalog.error : catalog.total + ' interfaces') + '): interfaces naming a title, artist, album or now-playing data');
+                catalog.hits.forEach((h) => L.push(h.iface + ': ' + h.words.join(', ')));
+                return L.join('\n') + '\n';
+            };
+            const reportFile = path.join(ctx.dataDir, 'bmw-hubs-probe.txt');
+            let lastReport = '';
+            const saveReport = () => {
+                const r = report();
+                if (r.slice(r.indexOf('\n')) === lastReport) return false;
+                lastReport = r.slice(r.indexOf('\n'));
+                fs.writeFileSync(reportFile, r);
+                return true;
+            };
+            const saveNow = () => { saveReport(); say('Saved to ' + reportFile, 5000); };
+            ui.onClick('BTN_SAVE', guard('save', saveNow));
+            setInterval(guard('report', () => { if (!idle && np.values().length) saveReport(); }), REPORT_MS);
+
+            const RANK = /metadata|item|title|artist|album|state|time|track|song/i;
+            async function drawProbe() {
+                const t = ctx.theme(), cv = ctx.canvas(W, H).clear(t.bg), A = FS.area(cv);
+                G.frame(cv, t, cv.chrome ? ['Hub', 'Probe'] : ['BMW HUBS: probe'], cv.chrome ? 1 : 0, []);
+                const PER = Math.max(8, Math.floor((A.h - 120) / 24));
+                cv.text(PAGES[page] + '  (' + (page + 1) + '/' + PAGES.length + ')', A.x + 16, A.y + 30, 26, t.text, { font: 'bold', literal: true });
+                cv.text(fit(cv, cur ? 'Track: "' + cur.title + '" by "' + cur.artist + '"' + (clk ? ', time from the car' : '') : 'Track: not found yet', 18, 760), A.right - 16, A.y + 30, 18, t.dim, { align: 'right', literal: true });
+                let rows = [];
+                if (page === 0) {
+                    const v = np.values().slice().sort((a, b) => (RANK.test(b.key) ? 1 : 0) - (RANK.test(a.key) ? 1 : 0) || b.changes - a.changes || b.at - a.at);
+                    if (!v.length) rows.push('Nothing yet. Play a song on your phone with CarPlay connected.');
+                    rows = rows.concat(v.map((x) => x.key.replace('MediaPlayer/', '') + ' = ' + x.text + (x.changes ? '  (' + x.changes + ' changes)' : '')));
+                } else if (page === 1) {
+                    if (catalog.error) rows.push('Catalog not read: ' + catalog.error);
+                    rows = rows.concat(catalog.hits.map((h) => h.iface.replace('de.bmw.infotainment.', '') + ': ' + h.words.join(', ')));
+                    if (!catalog.error && !catalog.hits.length) rows.push('No interface in the catalog names a title or an artist.');
+                } else {
+                    np.status().forEach((s2) => rows.push(s2.iface.split('.').pop() + ' / ' + s2.instance + ': ' + (s2.available ? 'available' : 'not available') + ', ' + s2.fields + ' fields' + (s2.error ? ' - ' + s2.error : '')));
+                    rows.push('', 'Report file: ' + reportFile, 'Online: ' + (net.online() ? 'yes' : 'no (the cards use their caches)'));
+                    const ns = news.status(net.online());
+                    rows.push('News: ' + ns.count + ' cached, ' + (ns.fetchedAt ? ago(ns.fetchedAt) : 'never fetched'));
+                    const wd = weather.state();
+                    rows.push('Weather: ' + (wd ? wd.city + ' ' + Math.round(wd.temp) + '°, ' + ago(wd.at) : 'no cached answer'));
+                }
+                const pages = Math.max(1, Math.ceil(rows.length / PER)), pg = vpage % pages;
+                rows.slice(pg * PER, pg * PER + PER).forEach((r, k) => cv.text(fit(cv, r, 19, A.w - 32), A.x + 16, A.y + 66 + k * 24, 19, k % 2 ? t.dim : t.text, { literal: true }));
+                if (cv.own) {
+                    const bw = 200, bh = 52, by = A.bottom - bh;
+                    [['Next page', nextPage], ['More', () => { vpage++; }], ['Save report', saveNow]].forEach((b, k) => {
+                        const bx = A.right - (3 - k) * (bw + 14);
+                        cv.roundRect(bx, by, bw, bh, 14, G.withAlpha(WHITE, 0.07));
+                        cv.strokeRoundRect(bx, by, bw, bh, 14, 1, G.withAlpha(WHITE, 0.2));
+                        cv.text(b[0].toUpperCase(), bx + bw / 2, by + 33, 17, t.text, { align: 'center', font: 'bold', spacing: 1.5, literal: true });
+                        FS.button(cv, 'probe' + k, bx, by, bw, bh, guard('probe button', b[1]), { r: 14, slop: 6 });
+                    });
+                }
+                cv.text((pages > 1 ? 'Page ' + (pg + 1) + ' of ' + pages + (cv.own ? '' : ' (More)') : '') + (toast && Date.now() < toast.until ? '   ' + toast.text : ''), A.x + 16, A.bottom - 18, 16, t.dim, { literal: true });
+                await ui.image('MAIN_GFX', cv);
+            }
+
+            /* ---------- settings ---------- */
+            settings.onChange(guard('setting', (key, value) => {
+                if (key === 'weather_city') weather.setCity(value);
+            }));
+
+            /* ---------- start ---------- */
+            catalog = NP.scanCatalog();
+            log.info('catalog: ' + (catalog.error ? 'error ' + catalog.error : catalog.total + ' interfaces, ' + catalog.hits.length + ' look like media'));
+            np.start().then(() => log.info('subscribed: ' + JSON.stringify(np.status())), (e) => log.error('nowplaying start: ' + (e && e.stack || e)));
+            news.start();
+            weather.start();
+
+            // BMW's volume signal, logged only (kept from Car Lyrics' probe)
+            (async () => {
+                if (!ctx.signals || !ctx.signals.proxy) return;
+                try {
+                    const vp = await ctx.signals.proxy('org.genivi.am.commandinterface.CommandControl', '1');
+                    await ctx.signals.on(vp, 'volumeChanged', guard('volume', (v) => {
+                        log.info('volume: ' + JSON.stringify(v) + (cur ? ' (' + (cur.playing ? 'playing' : 'paused') + ')' : ''));
+                    }), log);
+                    log.info('volume: watching');
+                } catch (e) { log.info('volume: not available (' + e.message + ')'); }
+            })();
+
+            /* ---------- idle off screen ---------- */
+            let idleTimer = null;
+            const goIdle = guard('idle', () => {
+                idleTimer = null;
+                if (idle || (ui.isVisible && ui.isVisible('MAIN'))) return;
+                idle = true;
+                np.pause(); cur = null; clk = null;
+                news.stop(); weather.stop();
+                if (artwork.cache) artwork.cache.clear();
+                if (lyrics.cache) lyrics.cache.clear();
+                if (typeof global.gc === 'function') { try { global.gc(); } catch (e) { /* */ } }
+                log.info('idle: off screen, subscriptions and feeds closed');
+            });
+            if (ui.onVisible) ui.onVisible(guard('visible', (name, v) => {
+                if (name !== 'MAIN') return;
+                if (!v) { if (!idleTimer && !idle) idleTimer = setTimeout(goIdle, IDLE_MS); return; }
+                if (ownNow && ctx.display && ctx.display._hmiBar) { ctx.display.hmiBarHidden = null; try { ctx.display._hmiBar(); } catch (e) { /* older kit */ } }
+                if (idleTimer) { clearTimeout(idleTimer); idleTimer = null; }
+                if (idle) {
+                    idle = false;
+                    np.start().then(() => log.info('awake: subscribed again'), (e) => log.error('nowplaying restart: ' + (e && e.message)));
+                    news.start(); weather.start();
+                }
+            }));
+            if (ui.isVisible && !ui.isVisible('MAIN')) idleTimer = setTimeout(goIdle, IDLE_MS);
+            log.info('started ' + VERSION);
+        } catch (e) {
+            log.error('start: ' + (e && e.stack || e));
+        }
+    },
+});
