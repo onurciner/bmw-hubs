@@ -2,12 +2,12 @@
 
 ![BMW HUBS on the iDrive 7 centre screen](docs/screenshots/aref_carlyrics/hub-car.png)
 
-One screen for the car: Turkish news on the left, the song playing in the middle, and the weather and
-clock side by side on the right. Three columns, each a vertical stack of cards, Google Home style, for an
-iDrive 7 (MGU) head unit.
+One screen for the car: Turkish news and a GitHub photo gallery on the left, the song playing in the
+middle, and the weather and clock side by side on the right. Three columns, each a vertical stack of
+cards, Google Home style, for an iDrive 7 (MGU) head unit.
 
 The app installs through [mgu-store](https://github.com/robertnisipeanu/mgu-store) and is built from
-source on the head unit. Version `0.20.0`; package id `aref_carlyrics`, display name **BMW HUBS**.
+source on the head unit. Version `0.21.0`; package id `aref_carlyrics`, display name **BMW HUBS**.
 
 ## The three columns
 
@@ -50,7 +50,7 @@ junction.
 
 ![BMW HUBS](docs/screenshots/aref_carlyrics/hub.png)
 
-The news, song, lyrics, weather, match and traffic light in these screenshots are made up. The screens are
+The news, song, lyrics, weather, match, traffic light and GitHub pictures in these screenshots are made up. The screens are
 rendered on a PC from the app's own drawing code (`tools/screens.js`), not photos of a car.
 
 ## Card stacks
@@ -60,11 +60,26 @@ dots at the bottom show where in the stack you are. The transition is animated.
 
 | Column | First card | Second card |
 |---|---|---|
-| Left | News | All cached headlines |
+| Left | News | GitHub image gallery |
 | Middle | Now Playing | Full lyrics |
 | Right | Weather, clock, match and traffic light | Calendar |
 
 ![The second card in each column](docs/screenshots/aref_carlyrics/hub-page2.png)
+
+### GitHub gallery
+
+Swipe the news card up to see pictures from a public GitHub folder. In **Settings > GitHub images**, tap
+the row to open BMW's own text entry and type the folder as `owner/repo/tree/branch/folder` (or
+`owner/repo` for the repository root). The `github.com/` part is added automatically, so it is not typed.
+
+The app asks GitHub for the folder, keeps up to eight JPG/PNG pictures, crops them to the card and stores
+the pixels in its own data folder, then changes the picture every seven seconds. The cache is used offline
+and refreshed at most every ten minutes. The address row is a text setting; the card's **Set address**
+button opens the same text entry when the gallery is empty.
+
+![GitHub gallery](docs/screenshots/aref_carlyrics/hub-page2.png)
+
+![No GitHub address yet](docs/screenshots/aref_carlyrics/hub-github-empty.png)
 
 ![BMW HUBS in English](docs/screenshots/aref_carlyrics/hub-en.png)
 
@@ -72,7 +87,7 @@ dots at the bottom show where in the stack you are. The transition is animated.
 
 ## Offline
 
-All four network-backed pieces of data keep what they last received:
+All five network-backed pieces of data keep what they last received:
 
 | Data | Cache |
 |---|---|
@@ -80,6 +95,7 @@ All four network-backed pieces of data keep what they last received:
 | Weather | `weather.json` - last answer, UTC offset and age |
 | Lyrics | `lyrics/<song>.json` - LRCLIB answers |
 | Covers | `covers/` - downloaded artwork; the car's own `COVER_FILE` is used first |
+| GitHub pictures | `github/<hash>/` - pictures cropped to the card, with their names and fetch time |
 
 A failed refresh never clears a cache. The cards mark old data as **CACHED** or **OFFLINE** instead of
 hiding it.
@@ -102,7 +118,7 @@ what the app installs.
 - A BMW with an iDrive 7 head unit (MGU), root access and mgu-store installed.
 - The Store's Python tool for the on-car build (installed with mgu-store).
 - Internet through the Store's uplink (Wi-Fi, a phone hotspot, USB tethering, etc.) for fresh news,
-  weather, lyrics and cover searches. The build itself does not need internet.
+  weather, lyrics, cover searches and GitHub images. The build itself does not need internet.
 - The GPU renderer (installed with mgu-store) for the full-screen page; without it the app falls back to
   the standard HMI frame.
 
@@ -115,6 +131,8 @@ what the app installs.
 - **Weather & clock** - weather city (Ankara, Istanbul, Izmir, Bursa, Antalya, London, Berlin, New York)
   and clock offset. Default **UTC+3**; `Auto (weather city)` follows the weather answer's UTC offset.
 - **Screen** - hide BMW's top bar and back arrow.
+- **GitHub images** - tap the row to open BMW's text entry and type the public folder as
+  `owner/repo/tree/branch/folder`; `github.com/` is added automatically.
 - **More** - show the Probe tab.
 
 ![Settings > Language / Dil](docs/screenshots/aref_carlyrics/settings-language.png)
@@ -143,6 +161,8 @@ apps/aref_carlyrics/     the app
   news/news.js           Turkish RSS feeds and cache
   weather/weather.js     Open-Meteo and cache
   weather/icons.js       weather glyphs
+  github/gitslides.js    the GitHub folder, downloads and cache
+  github/speller.js      the iDrive's own text entry for the folder
   traffic/trafficlight.js  the experimental front-camera traffic light
   score/galatasaray.js   Galatasaray fixtures, live score and crests
   time/clock.js          local time and month calendar
@@ -186,8 +206,9 @@ writes a value, codes anything or controls the car. It draws only on the centre 
 
 It has no account, no cloud and no analytics. Data stays in the app's data folder on the head unit. The
 only network requests are the RSS feeds, Open-Meteo, ESPN's fixtures/scores for Galatasaray, LRCLIB,
-iTunes, Deezer and MusicBrainz / Cover Art Archive, and only the song title, artist, album, the fixed
-weather coordinates, or the fixed Galatasaray team id and match ids are sent.
+iTunes, Deezer, MusicBrainz / Cover Art Archive and GitHub's public contents API, and only the song title,
+artist, album, the fixed weather coordinates, the fixed Galatasaray team id and match ids, or the public
+GitHub folder you entered are sent. No GitHub token is used or stored.
 
 ## Credits
 

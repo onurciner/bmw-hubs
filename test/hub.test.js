@@ -12,6 +12,8 @@ const News = require(path.join(APP, 'news', 'news.js'));
 const Weather = require(path.join(APP, 'weather', 'weather.js'));
 const Clock = require(path.join(APP, 'time', 'clock.js'));
 const Traffic = require(path.join(APP, 'traffic', 'trafficlight.js'));
+const Github = require(path.join(APP, 'github', 'gitslides.js'));
+const Speller = require(path.join(APP, 'github', 'speller.js'));
 // app modules require each other as './name' (installed side by side on the car)
 const Module = require('module');
 const resolve0 = Module._resolveFilename;
@@ -182,6 +184,88 @@ test('traffic light: a car without the service stays quiet', () => {
     const s = tl.state();
     assert.strictEqual(s.status, 'unavailable');
     assert.ok(/SOME\/IP/.test(s.error));
+});
+
+test('github slides: GitHub addresses become owner/repo/branch/folder', () => {
+    assert.deepStrictEqual(Github.parse('https://www.github.com/onur/slides/tree/main/cars'),
+        { owner: 'onur', repo: 'slides', ref: 'main', dir: 'cars', kind: 'tree', path: 'onur/slides/tree/main/cars' });
+    assert.strictEqual(Github.normalize('https://github.com/onur/slides'), 'onur/slides');
+    assert.strictEqual(Github.normalize('www.github.com/onur/slides/.git'), 'onur/slides');
+    assert.strictEqual(Github.parse('onur/slides').dir, '');
+    assert.strictEqual(Github.parse('onur/slides/tree/main').dir, '');
+    assert.strictEqual(Github.parse('onur/slides/blob/main/a.jpg').dir, 'a.jpg');
+    assert.strictEqual(Github.parse('onur'), null);
+    assert.strictEqual(Github.parse(''), null);
+});
+
+test('github slides: pictures are cropped to the card size', () => {
+    const src = Buffer.alloc(4 * 2 * 4);
+    for (let i = 0; i < 4 * 2; i++) { src[i * 4] = i < 4 ? 255 : 0; src[i * 4 + 3] = 255; }
+    const out = Github.coverResize(src, 4, 2, 4, 2);
+    assert.strictEqual(out.length, 4 * 2 * 4);
+    assert.strictEqual(out[0], 255);
+    assert.strictEqual(out[4 * 4], 0);
+    assert.throws(() => Github.coverResize(src, 0, 2, 4, 2));
+});
+
+test('github slides: a folder is fetched, cached and loaded without the network', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hubs-github-'));
+    let online = 0;
+    const request = (method, host, p) => {
+        online++;
+        if (host === 'api.github.com') return Promise.resolve({ status: 200, body: Buffer.from(JSON.stringify([
+            { type: 'file', name: 'a.jpg', sha: 'aaa', size: 100, download_url: 'https://raw.githubusercontent.com/o/r/main/a.jpg' },
+            { type: 'file', name: 'b.png', sha: 'bbb', size: 100, download_url: 'https://raw.githubusercontent.com/o/r/main/b.png' },
+            { type: 'dir', name: 'nested', sha: 'ccc' },
+        ])) });
+        return Promise.resolve({ status: 200, body: Buffer.from([1, 2, 3]) });
+    };
+    const decode = () => ({ w: 2, h: 2, data: Buffer.alloc(16, 128) });
+    const log = { info() {}, warn() {} };
+    const slides = new Github.GithubSlides({ request, dataDir: dir, decode, log });
+    slides.start('o/r/tree/main/pics');
+    for (let i = 0; i < 100 && slides.state().status !== 'ready'; i++) await wait(10);
+    const st = slides.state();
+    assert.strictEqual(st.status, 'ready');
+    assert.strictEqual(st.items.length, 2);
+    assert.strictEqual(st.items[0].w, Github.SLIDE_W);
+    assert.strictEqual(st.items[0].data.length, Github.SLIDE_W * Github.SLIDE_H * 4);
+    assert.ok(online > 0);
+    slides.stop();
+    const before = online;
+    const again = new Github.GithubSlides({ request: () => { online++; return Promise.reject(new Error('offline')); }, dataDir: dir, decode, log });
+    again.start('o/r/tree/main/pics');
+    assert.strictEqual(again.state().status, 'ready');
+    assert.strictEqual(again.state().items.length, 2);
+    assert.strictEqual(online, before);
+    again.stop();
+});
+
+test('speller: the HMI text entry returns the confirmed text', async () => {
+    let notify = null;
+    const inst = {
+        token: 'token', proxy: {
+            init: () => Promise.resolve(),
+            waitUntilAvailable: () => Promise.resolve(),
+            notify: { subscribe: (fn) => { notify = fn; return Promise.resolve(7); }, unsubscribe: () => Promise.resolve() },
+            interactionState: { getValue: () => Promise.resolve('READY') },
+            start: () => {
+                setImmediate(() => notify({ interactionParameters: new Map([[102, 'owner/repo'], [105, true]]) }));
+                return Promise.resolve();
+            },
+        },
+    };
+    const app = { getUseCaseFactory: () => Promise.resolve({ create: () => Promise.resolve(inst) }) };
+    assert.strictEqual(await Speller.spell(app, 'GitHub images'), 'owner/repo');
+    const left = { getUseCaseFactory: () => Promise.resolve({ create: () => Promise.resolve({
+        token: 't', proxy: {
+            init: () => Promise.resolve(), waitUntilAvailable: () => Promise.resolve(),
+            notify: { subscribe: (fn) => { notify = fn; return Promise.resolve(1); }, unsubscribe: () => Promise.resolve() },
+            interactionState: { getValue: () => Promise.resolve('READY') },
+            start: () => { setImmediate(() => notify({ interactionState: 'ABORTED' })); return Promise.resolve(); },
+        },
+    }) }) };
+    assert.strictEqual(await Speller.spell(left, 'x'), null);
 });
 
 (async () => {

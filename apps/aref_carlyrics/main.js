@@ -3,11 +3,13 @@
  * BMW HUBS - one screen for the car: news, the song playing, the weather, the clock and the calendar.
  *
  * Three cards, left to right:
- *   NEWS     BBC technology / science / sport headlines, cached on the car and rotated every minute.
+ *   NEWS     BBC technology / science / sport headlines, cached on the car and rotated every minute;
+ *            swiped up, a slideshow of pictures from a public GitHub folder set in Settings.
  *   MEDIA    the song's own cover blurred behind the card, the cover, title, artist, synced lyrics and
  *            progress. The track and its time come from BMW's own media interfaces; lyrics from LRCLIB;
  *            the cover from the car's COVER_FILE first, then iTunes, Deezer and MusicBrainz.
- *   WEATHER  Open-Meteo now / high / low, the local time and a month calendar. The clock is the car's
+ *   WEATHER  Open-Meteo now / high / low, the local time, the Galatasaray strip and an experimental
+ *            traffic-light indicator; swiped up, a month calendar. The clock is the car's
  *            clock plus the weather answer's UTC offset (or the time_zone setting).
  *
  * News, weather, lyrics and covers are all kept on disk: with no internet the last answer stays on the
@@ -37,8 +39,12 @@ const PaintIcon = require('./icons');
 const Clock = require('./clock');
 const Match = require('./galatasaray');
 const TrafficLib = require('./trafficlight');
+const GithubLib = require('./gitslides');
+const { spell } = require('./speller');
+const decodeJpeg = require('./jpeg_decoder');
+const Png = require('./kit/png');
 
-const VERSION = '0.20.0';
+const VERSION = '0.21.0';
 const HOMEPAGE = 'https://github.com/arefahmad/idrive7-apps';
 const W = 1600, H = 520;
 const IFACES = [
@@ -64,7 +70,9 @@ const REPORT_MS = 60000;
 const CARD_R = 26, CARD_GAP = 14, PAD = 22;
 const LINE_HEIGHT = 1.5;          // line-height for the card's text blocks
 const V_GAP = 16, STACK_ANIM = 280; // vertical card stack gap and transition time
-const ACCENT_NEWS = '#ff8a65', ACCENT_WEATHER = '#5ec8ff', ACCENT_MEDIA = '#c9a7ff';
+const SLIDE_MS = 7000, SLIDE_FADE_MS = 650; // GitHub gallery: one picture, then the next
+const SLIDE_IDS = [200, 201, 202, 203, 204, 205, 206, 207];
+const ACCENT_NEWS = '#ff8a65', ACCENT_WEATHER = '#5ec8ff', ACCENT_MEDIA = '#c9a7ff', ACCENT_GALLERY = '#78d7b0';
 const WHITE = '#ffffff';
 const DIM = '#9aa3b2';
 const easeOut = (e) => 1 - Math.pow(1 - Math.max(0, Math.min(1, e)), 3);
@@ -144,7 +152,7 @@ mgu.run({
         };
         try {
             const net = http.client(ctx.dataDir);
-            const request = (m, h, p, hd, b) => net.request(m, h, p, hd, b);
+            const request = (m, h, p, hd, b, max) => net.request(m, h, p, hd, b, max);
             const lyrics = new LyricsLib.Lyrics(request, log, 'BMW-HUBS/' + VERSION + ' (iDrive 7 head-unit app; ' + HOMEPAGE + ')', path.join(ctx.dataDir, 'lyrics'));
             const artwork = new ART.Artwork(request, log, undefined, { dir: path.join(ctx.dataDir, 'covers') });
             const translator = new TR.Translator((m, h, p, hd, b) => net.request(m, h, p, hd, b), log, ctx.dataDir, path.join(ctx.dataDir, 'lyrics'), LyricsLib.Lyrics.diskKey);
@@ -153,6 +161,14 @@ mgu.run({
             const weather = new WeatherLib.Weather({ request: request, dataDir: ctx.dataDir, city: settings.get('weather_city') }, log);
             const match = new Match({ request: request, dataDir: ctx.dataDir }, log);
             const traffic = new TrafficLib.TrafficLight(ctx.signals, log);
+            const slides = new GithubLib.GithubSlides({
+                request: request, dataDir: ctx.dataDir, log: log,
+                decode: function (buf, ext) {
+                    if (ext === 'png') return Png.decode(buf);
+                    const im = decodeJpeg(buf, { useTArray: true, formatAsRGBA: true, maxResolutionInMP: 8, maxMemoryUsageInMB: 64 });
+                    return { w: im.width, h: im.height, data: im.data };
+                },
+            });
             // Inter (OFL), the open look-alike of Apple's SF Pro: data/fonts/, baked by tools/bake_fonts.py
             let F_BOLD = 'bold', F_MED = 'label';
             try {
@@ -249,6 +265,24 @@ mgu.run({
             let back = { a: null, P: null, key: '' }, backPrev = null, backAt = 0;
             let busyUntil = 0, lastDrawAt = 0;
             const busy = (until) => { if (until > busyUntil) busyUntil = until; };
+
+            /* ---------- GitHub gallery: the decoded pictures live in the renderer by id ---------- */
+            let galleryAt = Date.now(), galleryKey = '';
+            const slideVer = [];
+            function uploadSlides() {
+                const st = slides.state(), items = st.items || [];
+                items.forEach((it, i) => {
+                    if (i >= SLIDE_IDS.length || !it.data) return;
+                    const key = it.sha + '|' + it.w + 'x' + it.h;
+                    if (slideVer[i] !== key) { record.setImage(SLIDE_IDS[i], it.w, it.h, it.data); slideVer[i] = key; }
+                });
+                for (let i = items.length; i < SLIDE_IDS.length; i++) {
+                    if (slideVer[i]) { record.dropImage(SLIDE_IDS[i]); slideVer[i] = null; }
+                }
+                const key = st.source + '|' + items.map((it) => it.sha).join(',');
+                if (key !== galleryKey) { galleryKey = key; galleryAt = Date.now(); }
+            }
+            slides.onChange(guard('github slides', () => { uploadSlides(); busy(Date.now() + 300); }));
             function setBack(a, P, now) {
                 const key = a ? 'a' + a.ver : 'p' + (cur ? cur.title + '|' + cur.artist : '');
                 if (key === back.key) { back.P = P; return; }
@@ -399,28 +433,107 @@ mgu.run({
                 cv.text((st.count ? Math.min(news.index + 1, st.count) : 0) + ' / ' + st.count, x + PAD, y + h - 18, 10, DIM, { font: F_MED, literal: true });
             }
 
-            /** The news column's second card: every cached headline. */
-            function drawNewsAll(cv, x, y, w, h) {
-                cardBase(cv, x, y, w, h, ACCENT_NEWS);
-                const st = news.status(net.online()), right = newsStatus(), items = news.current(20);
-                cardHead(cv, x, y, w, T('TÜM HABERLER', 'ALL NEWS'), ACCENT_NEWS, '');
-                statusPill(cv, x + w - PAD, y + 22, right[0], right[1]);
-                if (!items.length) {
-                    cv.text(T('HABER YOK', 'NO NEWS'), x + PAD, y + 120, 24, G.withAlpha(WHITE, 0.55), { font: F_BOLD, literal: true });
+            /** Open the iDrive's own text entry for the GitHub image folder. */
+            let spelling = false;
+            function openGithubSpeller() {
+                if (spelling) return;
+                if (!ctx.app || typeof ctx.app.getUseCaseFactory !== 'function') {
+                    say(T('Metin girişi bu araçta yok', 'Text entry is not available on this car'), 5000);
                     return;
                 }
-                let ty = y + 78;
-                for (let k = 0; k < items.length && ty < y + h - 36; k++) {
-                    const it = items[k];
-                    if (k > 0) cv.fillRect(x + PAD, ty - 9, w - 2 * PAD, 1, G.withAlpha(WHITE, 0.06));
-                    cv.text(it.category, x + PAD, ty, 9, ACCENT_NEWS, { font: F_BOLD, spacing: 1.3, literal: true });
-                    ty += 17;
-                    const rows = wrapRaw(cv, it.title, 15, w - 2 * PAD, 2, { font: F_MED });
-                    rows.forEach((r, j) => cv.text(r, x + PAD, ty + j * 22, 15, G.withAlpha(WHITE, 0.64), { font: F_MED, literal: true }));
-                    ty += rows.length * 22 + 4;
-                    cv.text(it.source + ' · ' + ago(it.published || st.fetchedAt), x + PAD, ty, 9, DIM, { font: F_MED, literal: true });
-                    ty += 24;
+                spelling = true;
+                spell(ctx.app, T('GitHub görselleri', 'GitHub images')).then(function (text) {
+                    spelling = false;
+                    if (text === null) return;
+                    const norm = GithubLib.normalize(text);
+                    if (!GithubLib.parse(norm)) {
+                        say(T('Geçerli bir GitHub adresi değil', 'Not a valid GitHub address'), 5000);
+                        return;
+                    }
+                    settings.set('slides_github', norm);
+                    slides.sync();
+                    say(T('GitHub adresi kaydedildi', 'GitHub address saved'), 4000);
+                }).catch(function (e) {
+                    spelling = false;
+                    log.warn('github speller: ' + (e && e.message));
+                    say(T('Metin girişi açılamadı', 'Could not open text entry'), 5000);
+                });
+            }
+
+            /** The news column's second card: images from the GitHub folder set in Settings. */
+            function drawGithubSlides(cv, x, y, w, h, now) {
+                cardBase(cv, x, y, w, h, ACCENT_GALLERY);
+                cardHead(cv, x, y, w, T('GITHUB GALERİSİ', 'GITHUB GALLERY'), ACCENT_GALLERY, '');
+                const st = slides.state(), items = st.items || [], n = items.length;
+                const age = st.fetchedAt ? Math.max(0, Date.now() - st.fetchedAt) : 0;
+                const cached = !!st.error || !st.fetchedAt || age > 6 * 3600 * 1000;
+                const pill = st.status === 'off' ? [T('AYAR YOK', 'NOT SET'), DIM]
+                    : st.status === 'loading' && !n ? [T('YÜKLENİYOR', 'LOADING'), ACCENT_GALLERY]
+                        : st.status === 'error' ? [T('HATA', 'ERROR'), '#ff8a65']
+                            : n ? [cached ? T('ÖNBELLEK', 'CACHED') : T('CANLI', 'LIVE'), cached ? '#ffb74d' : '#76d49b']
+                                : [T('GÖRSEL YOK', 'NO IMAGES'), DIM];
+                statusPill(cv, x + w - PAD, y + 22, pill[0], pill[1]);
+                const ix = x + PAD, iw = w - 2 * PAD, iy = y + 64;
+                galleryButtonRect = null;
+
+                if (!n) {
+                    const button = (key, label, fn) => {
+                        const bw = Math.min(250, iw - 40), bh = 42, bx = x + (w - bw) / 2, by = y + h - 108;
+                        cv.roundRect(bx, by, bw, bh, 21, G.withAlpha(ACCENT_GALLERY, 0.13));
+                        cv.strokeRoundRect(bx, by, bw, bh, 21, 1, G.withAlpha(ACCENT_GALLERY, 0.45));
+                        cv.text(label, bx + bw / 2, by + 27, 11, ACCENT_GALLERY, { font: F_BOLD, align: 'center', spacing: 1.2, literal: true });
+                        FS.button(cv, key, bx, by, bw, bh, guard('github ' + key, fn), { r: 21, slop: 6 });
+                        galleryButtonRect = { x: bx, y: by, w: bw, h: bh };
+                    };
+                    if (st.status === 'loading') {
+                        drawSpinner(cv, ix + iw / 2, iy + 100, 22, ACCENT_GALLERY);
+                        cv.text(T('GÖRSELLER ALINIYOR...', 'LOADING IMAGES...'), x + w / 2, iy + 168, 16, G.withAlpha(WHITE, 0.6), { font: F_BOLD, align: 'center', literal: true });
+                        busy(now + 200);
+                    } else if (st.status === 'off') {
+                        cv.text(fitRaw(cv, T('GITHUB ADRESİ EKLE', 'ADD A GITHUB ADDRESS'), 24, iw, { font: F_BOLD }), x + w / 2, iy + 34, 24, WHITE, { font: F_BOLD, align: 'center', literal: true });
+                        cv.text(T('Ayarlar > GitHub görselleri', 'Settings > GitHub images'), x + w / 2, iy + 63, 12, DIM, { font: F_MED, align: 'center', literal: true });
+                        cv.text('github.com/owner/repo/tree/main/folder', x + w / 2, iy + 84, 10, G.withAlpha(WHITE, 0.3), { font: F_MED, align: 'center', literal: true });
+                        button('github-set', T('ADRES GİR', 'SET ADDRESS'), openGithubSpeller);
+                    } else if (st.status === 'error' || st.error) {
+                        cv.text(T('GITHUB\'A ULAŞILAMIYOR', 'CAN\'T REACH GITHUB'), x + w / 2, iy + 34, 22, WHITE, { font: F_BOLD, align: 'center', literal: true });
+                        cv.text(fitRaw(cv, st.error || '', 11, iw, { font: F_MED }), x + w / 2, iy + 64, 11, G.withAlpha(WHITE, 0.45), { font: F_MED, align: 'center', literal: true });
+                        button('github-retry', T('TEKRAR DENE', 'TRY AGAIN'), function () { slides.sync(); });
+                    } else {
+                        cv.text(T('GÖRSEL YOK', 'NO IMAGES'), x + w / 2, iy + 34, 22, WHITE, { font: F_BOLD, align: 'center', literal: true });
+                        cv.text(T('Bu klasörde JPG veya PNG bulunamadı.', 'No JPG or PNG in this folder.'), x + w / 2, iy + 64, 12, G.withAlpha(WHITE, 0.45), { font: F_MED, align: 'center', literal: true });
+                        button('github-set', T('ADRESİ DEĞİŞTİR', 'CHANGE ADDRESS'), openGithubSpeller);
+                    }
+                    return;
                 }
+
+                const ih = Math.max(140, Math.min(336, h - 150));
+                const cycle = Math.max(0, now - galleryAt);
+                const idx = Math.floor(cycle / SLIDE_MS) % n;
+                const local = cycle % SLIDE_MS;
+                const fade = Math.min(1, local / SLIDE_FADE_MS);
+                const first = cycle < SLIDE_MS;
+                const drawOne = (i, alpha) => {
+                    if (!slideVer[i]) {
+                        cv.fade(alpha);
+                        cv.roundRect(ix, iy, iw, ih, 14, G.withAlpha(WHITE, 0.04));
+                        cv.fade(1);
+                        return;
+                    }
+                    const sc = Math.max(iw / items[i].w, ih / items[i].h), dw = items[i].w * sc, dh = items[i].h * sc;
+                    cv.fade(alpha);
+                    cv.image(SLIDE_IDS[i], ix + (iw - dw) / 2, iy + (ih - dh) / 2, dw, dh);
+                    cv.fade(1);
+                };
+                cv.clip(ix, iy, iw, ih);
+                drawOne(idx, 1);
+                if (!first && local < SLIDE_FADE_MS && n > 1) drawOne((idx + n - 1) % n, 1 - fade);
+                cv.noclip();
+                cv.strokeRoundRect(ix, iy, iw, ih, 14, 1, G.withAlpha(WHITE, 0.10));
+                const capY = iy + ih + 18;
+                cv.text(fitRaw(cv, items[idx].name, 11, iw - 72, { font: F_MED }), ix, capY, 11, G.withAlpha(WHITE, 0.68), { font: F_MED, literal: true });
+                cv.text((idx + 1) + ' / ' + n, ix + iw, capY, 10, G.withAlpha(WHITE, 0.35), { font: F_MED, align: 'right', literal: true });
+                const seg = (iw - (n - 1) * 6) / n;
+                for (let i = 0; i < n; i++) cv.roundRect(ix + i * (seg + 6), y + h - 34, seg, 3, 1.5, i === idx ? ACCENT_GALLERY : G.withAlpha(WHITE, 0.16));
             }
 
             function drawLyrics(cv, x, y, w, h, now) {
@@ -499,11 +612,11 @@ mgu.run({
             }
 
             /** A loading ring over the standard cover while the artwork lookup is running. */
-            function drawSpinner(cv, cx, cy, r) {
+            function drawSpinner(cv, cx, cy, r, accent) {
                 cv.circle(cx, cy, r + 12, G.withAlpha('#000000', 0.55));
                 cv.arc(cx, cy, r - 2, r, 0, 360, G.withAlpha(WHITE, 0.16));
                 const a0 = (Date.now() / 5) % 360;
-                cv.arc(cx, cy, r - 2, r, a0, a0 + 250, ACCENT_MEDIA);
+                cv.arc(cx, cy, r - 2, r, a0, a0 + 250, accent || ACCENT_MEDIA);
             }
 
             function drawMedia(cv, x, y, w, h, now) {
@@ -570,7 +683,7 @@ mgu.run({
             }
 
             let matchLogoRef = { gs: null, opp: null };
-            let gearRect = null;
+            let gearRect = null, galleryButtonRect = null;
             function drawMatchLogo(cv, side, x, y, size, abbr) {
                 const buf = match.logo(side), id = side === 'gs' ? 150 : 151;
                 if (buf) {
@@ -695,7 +808,7 @@ mgu.run({
 
             /* ---------- the three vertical card stacks ---------- */
             const pageSets = [
-                [drawNews, drawNewsAll],
+                [drawNews, drawGithubSlides],
                 [drawMedia, drawLyricsPage],
                 [drawWeather, drawCalendarPage],
             ];
@@ -743,6 +856,7 @@ mgu.run({
                     if (!r || x < r.x || x >= r.x + r.w || y < r.y || y >= r.y + r.h) continue;
                     if (stackState[col].anim) return false;
                     if (col === 1 && stackState[1].index === 0 && gearRect && x >= gearRect.x && x < gearRect.x + gearRect.w && y >= gearRect.y && y < gearRect.y + gearRect.h) return false;
+                    if (col === 0 && stackState[0].index === 1 && galleryButtonRect && x >= galleryButtonRect.x && x < galleryButtonRect.x + galleryButtonRect.w && y >= galleryButtonRect.y && y < galleryButtonRect.y + galleryButtonRect.h) return false;
                     stackDrag = { col: col, startY: y };
                     busy(Date.now() + STACK_ANIM);
                     return true;
@@ -879,6 +993,8 @@ mgu.run({
                 L.push(wd ? JSON.stringify(wd) : 'no cached answer');
                 L.push('', '== traffic light (experimental)');
                 L.push(JSON.stringify(traffic.snapshot()));
+                L.push('', '== GitHub gallery');
+                L.push(JSON.stringify(slides.summary()));
                 L.push('', '== news');
                 const ns = news.status(net.online());
                 L.push(JSON.stringify(ns));
@@ -927,6 +1043,9 @@ mgu.run({
                     rows.push(T('Trafik ışığı: ', 'Traffic light: ') + tl.status + T(', ', ', ') + tl.count + T(' olay', ' events') +
                         (tl.latest ? T(' · kod ', ' · code ') + tl.latest.color + ' · id ' + tl.latest.id + T(' · kalite ', ' · quality ') + tl.latest.quality : '') +
                         (tl.error ? ' · ' + tl.error : '') + (tl.age === null ? '' : ' · ' + Math.round(tl.age) + ' ms'));
+                    const gs = slides.summary();
+                    rows.push(T('GitHub galerisi: ', 'GitHub gallery: ') + gs.status + T(', ', ', ') + gs.count + T(' görsel', ' images') +
+                        (gs.source ? ' · ' + gs.source : '') + (gs.error ? ' · ' + gs.error : ''));
                 }
                 const pages = Math.max(1, Math.ceil(rows.length / PER)), pg = vpage % pages;
                 rows.slice(pg * PER, pg * PER + PER).forEach((r, k) => cv.text(fit(cv, r, 19, A.w - 32), A.x + 16, A.y + 66 + k * 24, 19, k % 2 ? t.dim : t.text, { literal: true }));
@@ -948,7 +1067,10 @@ mgu.run({
             settings.onChange(guard('setting', (key, value) => {
                 if (key === 'weather_city') weather.setCity(value);
                 if (key === 'language') news.setLanguage(value);
+                if (key === 'slides_github') slides.start(value);
             }));
+            // the GitHub row is a text setting: its tap opens the HMI's own speller instead of cycling a value
+            ui.onClick('SET_SLIDES_GITHUB', guard('github setting', openGithubSpeller));
 
             /* ---------- start ---------- */
             catalog = NP.scanCatalog();
@@ -958,6 +1080,8 @@ mgu.run({
             weather.start();
             match.start();
             traffic.start();
+            slides.start(settings.get('slides_github'));
+            uploadSlides();
 
             // BMW's volume signal, logged only (kept from Car Lyrics' probe)
             (async () => {
@@ -979,7 +1103,7 @@ mgu.run({
                 idle = true;
                 np.pause(); cur = null; clk = null;
                 news.stop(); weather.stop(); match.stop();
-                traffic.stop();
+                traffic.stop(); slides.stop();
                 if (artwork.cache) artwork.cache.clear();
                 if (lyrics.cache) lyrics.cache.clear();
                 if (typeof global.gc === 'function') { try { global.gc(); } catch (e) { /* */ } }
@@ -994,7 +1118,7 @@ mgu.run({
                     idle = false;
                     np.start().then(() => log.info('awake: subscribed again'), (e) => log.error('nowplaying restart: ' + (e && e.message)));
                     news.start(); weather.start(); match.start();
-                    traffic.start();
+                    traffic.start(); slides.start(settings.get('slides_github')); uploadSlides();
                 }
             }));
             if (ui.isVisible && !ui.isVisible('MAIN')) idleTimer = setTimeout(goIdle, IDLE_MS);

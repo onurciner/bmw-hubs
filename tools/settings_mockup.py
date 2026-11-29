@@ -56,22 +56,23 @@ def main():
     d.text((116, 132), 'SETTINGS', font=font(11), fill=PURPLE)
     d.line([116, 154, 424, 154], fill=LINE, width=1)
     d.text((116, 180), 'Ayarlar', font=font(34), fill=TEXT)
-    d.text((116, 218), 'BMW HUBS  ·  0.20.0', font=font(12), fill=DIM)
+    d.text((116, 218), 'BMW HUBS  ·  0.21.0', font=font(12), fill=DIM)
     nav = [
         ('Language / Dil', 'Turkce', True),
         ('Media', 'Medium, English', False),
         ('Weather & clock', 'Ankara, UTC+3', False),
         ('Screen', 'Full screen', False),
+        ('GitHub images', 'owner/repo/folder', False),
         ('More', 'Probe', False),
     ]
-    y = 292
+    y = 280
     for title, sub, active in nav:
         if active:
             d.rounded_rectangle([104, y - 13, 436, y + 55], radius=14, fill=(36, 30, 50, 255), outline=(201, 167, 255, 90), width=1)
             d.rounded_rectangle([104, y - 13, 108, y + 55], radius=2, fill=PURPLE)
         d.text((130, y + 3), title, font=font(18), fill=TEXT if active else (220, 224, 232, 235))
         d.text((130, y + 28), sub, font=font(12), fill=PURPLE if active else DIM)
-        y += 76
+        y += 68
 
     # content
     d.rounded_rectangle([478, 100, 1836, 690], radius=26, fill=PANEL2, outline=LINE, width=1)

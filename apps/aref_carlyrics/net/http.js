@@ -24,8 +24,9 @@ function client(dataDir) {
     const agent = new https.Agent({ keepAlive: true, keepAliveMsecs: 15000, maxSockets: 4, maxFreeSockets: 4 });
     return {
         online() { return !!uplink.lease(dataDir); },
-        request(method, host, pathname, headers, body) {
+        request(method, host, pathname, headers, body, maxBody) {
             return new Promise((resolve, reject) => {
+                const limit = maxBody || MAX_BODY;
                 const opts = { method: method, host: host, port: 443, path: pathname, headers: headers || {}, timeout: TIMEOUT_MS, agent: agent };
                 const lookup = lookupFor(uplink.lease(dataDir));
                 if (lookup) opts.lookup = lookup;
@@ -37,7 +38,7 @@ function client(dataDir) {
                     let n = 0;
                     res.on('data', (c) => {
                         n += c.length;
-                        if (n > MAX_BODY) { req.abort(); reject(new Error('response too large')); return; }
+                        if (n > limit) { req.abort(); reject(new Error('response too large')); return; }
                         chunks.push(c);
                     });
                     res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, body: Buffer.concat(chunks) }));

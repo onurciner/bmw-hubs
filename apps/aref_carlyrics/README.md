@@ -1,17 +1,17 @@
 # BMW HUBS
 
-One screen for the car: the news on the left, the song playing in the middle, and the weather and clock
-side by side on the right. Three columns, each a vertical stack of cards, Google Home style, built for an
+One screen for the car: the news and a GitHub photo gallery on the left, the song playing in the middle,
+and the weather and clock side by side on the right. Three columns, each a vertical stack of cards, Google Home style, built for an
 iDrive 7 head unit.
 
-Version 0.20.0 · iDrive 7 · package `aref_carlyrics`
+Version 0.21.0 · iDrive 7 · package `aref_carlyrics`
 
 ## What it shows
 
 - **News** - Turkish politics, technology and sport headlines from BBC Türkçe, Webtekno and Anadolu
   Ajansı. With the language set to English, the card uses BBC News technology, science and sport. The
   card changes every 30 seconds, shows four sub-headlines under the main story, and keeps the cached
-  headlines when the car is offline.
+  headlines when the car is offline. Swipe it up for a slideshow of pictures from a public GitHub folder.
 - **Now playing** - the song, artist and album from BMW's own media interfaces, with the car's own cover
   first and the online cover services behind it. The app background stays a fixed dark gradient; the
   cover is blurred behind the media card and sharp in the corner, so only that card follows the artwork.
@@ -24,12 +24,14 @@ Version 0.20.0 · iDrive 7 · package `aref_carlyrics`
 
 ## Offline
 
-News, weather, lyrics and covers are all cached in the app's data folder:
+News, weather, lyrics, covers and the GitHub pictures are all cached in the app's data folder:
 
 - **News** - the last merged RSS items (`news.json`) stay on the card; a failed refresh never clears them.
 - **Weather** - the last answer (`weather.json`) stays, with its age and the city's UTC offset.
 - **Lyrics** - LRCLIB answers are kept per song (`lyrics/`), so a song played before shows again offline.
 - **Covers** - the car's own `COVER_FILE` is used first; downloaded covers are kept on disk (`covers/`).
+- **GitHub pictures** - the last folder is kept cropped to the card (`github/<hash>/`), so the slideshow
+  still runs when the car has no internet.
 
 The cards mark a cached answer as **CACHED** or **OFFLINE** instead of hiding it.
 
@@ -42,13 +44,27 @@ at the bottom show the position and the transition is animated.
 
 | Column | First card | Second card |
 |---|---|---|
-| Left | News | All cached headlines |
+| Left | News | GitHub image gallery |
 | Middle | Now Playing | Full lyrics |
 | Right | Weather, clock, match and traffic light | Calendar |
 
 The second cards:
 
 ![The second card in each column](../../docs/screenshots/aref_carlyrics/hub-page2.png)
+
+## GitHub gallery
+
+The second card of the news column shows pictures from a public GitHub folder. In **Settings > GitHub
+images**, tap the row to open BMW's own text entry. Type `owner/repo/tree/branch/folder` (or `owner/repo`
+for the repository root); `github.com/` is added automatically and is never typed. The card's **Set
+address** button opens the same text entry when no address is set.
+
+![No GitHub address yet](../../docs/screenshots/aref_carlyrics/hub-github-empty.png)
+
+The app lists the folder through GitHub's public contents API, keeps up to eight JPG/PNG pictures, crops
+each to the card and stores the pixels in the app's data folder. The slideshow changes every seven seconds
+and refreshes the folder at most every ten minutes. Only public repositories without a token are read;
+private repositories are not supported.
 
 ## Experimental traffic light
 
@@ -72,7 +88,7 @@ Rendered on a PC from the app's own drawing code with made-up data (`tools/scree
 
 ![BMW HUBS](../../docs/screenshots/aref_carlyrics/hub.png)
 
-The news, song, lyrics, weather, match and traffic light are made up.
+The news, song, lyrics, weather, match, traffic light and GitHub pictures are made up.
 
 ### On the centre screen
 
@@ -107,6 +123,8 @@ headline. The small size shows the same states as two text lines.
 - **Weather & clock** - weather city (Ankara, Istanbul, Izmir, Bursa, Antalya, London, Berlin, New York)
   and clock offset (**UTC+3** by default; automatic from the weather city, UTC, or a fixed offset).
 - **Screen** - hide BMW's top bar and back arrow.
+- **GitHub images** - tap the row to open BMW's text entry and type the public folder as
+  `owner/repo/tree/branch/folder`; `github.com/` is added automatically.
 - **More** - show the Probe tab.
 
 ![Settings > Language / Dil](../../docs/screenshots/aref_carlyrics/settings-language.png)

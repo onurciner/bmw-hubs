@@ -78,7 +78,7 @@ function walk(d) {
 /* ---------- a stand-in for the kit's runtime (mgu.run) ---------- */
 function harness(id, opts) {
     const spec = JSON.parse(fs.readFileSync(path.join(ROOT, 'apps', id, 'app.json'), 'utf8'));
-    const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), id + '-'));
+    const dataDir = opts.dataDir || fs.mkdtempSync(path.join(os.tmpdir(), id + '-'));
     Object.keys(opts.files || {}).forEach((f) => fs.writeFileSync(path.join(dataDir, f), JSON.stringify(opts.files[f])));
     const values = {};
     (spec.settings || []).forEach((s) => { values[s.key] = s.default; });
@@ -233,12 +233,18 @@ async function carLyrics() {
             return Promise.resolve({ status: 200, body: Buffer.from(JSON.stringify({ value: value })) });
         }
         if (host === 'cdn.espn.com' || host === 'a.espncdn.com') return Promise.resolve({ status: 200, body: /\/432\.png/.test(p) ? gsLogo : oppLogo });
+        if (host === 'api.github.com' && /\/contents\/slides/.test(p)) return Promise.resolve({ status: 200, body: Buffer.from(JSON.stringify([
+            { type: 'file', name: 'coast-road.jpg', sha: 'slide-one', size: cover.length, download_url: 'https://raw.githubusercontent.com/onurciner/bmw-hubs/main/slides/coast-road.jpg' },
+            { type: 'file', name: 'mountain-pass.jpg', sha: 'slide-two', size: cover.length, download_url: 'https://raw.githubusercontent.com/onurciner/bmw-hubs/main/slides/mountain-pass.jpg' },
+            { type: 'file', name: 'city-lights.jpg', sha: 'slide-three', size: cover.length, download_url: 'https://raw.githubusercontent.com/onurciner/bmw-hubs/main/slides/city-lights.jpg' },
+        ])) });
+        if (host === 'raw.githubusercontent.com') return Promise.resolve({ status: 200, body: cover });
         if (host === 'itunes.apple.com') return Promise.resolve({ status: 200, body: Buffer.from(JSON.stringify({ results: [{ trackName: 'Night Drive', artistName: 'Sample Artist', artworkUrl100: 'https://is1-ssl.mzstatic.com/x/100x100bb.jpg' }] })) });
         if (host === 'lrclib.net') return Promise.resolve({ status: 200, body: Buffer.from(JSON.stringify({ syncedLyrics: lrc })) });
         return Promise.resolve({ status: 200, body: cover });
     } }) };
     // as the car's full-screen mode shows the page (display.js, 1920 x 720 screen): scaled 1.165, 53 px more below
-    const h = harness('aref_carlyrics', { signals, own: { scale: 1.165, ox: 70, oy: 36, extra: 53 } });
+    const h = harness('aref_carlyrics', { signals, settings: { slides_github: 'onurciner/bmw-hubs/tree/main/slides' }, own: { scale: 1.165, ox: 70, oy: 36, extra: 53 } });
     await h.ready();
     await h.shot('MAIN', 'hub-loading.png');
     await new Promise((r) => setTimeout(r, 2200));
@@ -259,6 +265,9 @@ async function carLyrics() {
     later = 1000;
     await h.shot('MAIN', 'hub-page2.png');
     later = 0;
+    h.ctx.settings.set('slides_github', '');
+    await new Promise((r) => setTimeout(r, 120));
+    await h.shot('MAIN', 'hub-github-empty.png');
     h.ctx.settings.set('probe_tab', true);
     h.ctx.tab(1);
     await h.shot('MAIN', 'probe.png');
@@ -279,7 +288,7 @@ async function carLyrics() {
     ] };
     const cachedWeather = { cityKey: 'ankara', city: 'Ankara', temp: 18, feels: 17.9, high: 22, low: 9, code: 1, isDay: 1, icon: 'partly', text: 'MAINLY CLEAR', utcOffsetSeconds: 10800, at: NOW - 120000 };
     stubs['./http'] = { client: () => ({ online: () => false, request: () => Promise.resolve({ status: 200, body: Buffer.from('{}') }) }) };
-    const h2 = harness('aref_carlyrics', { signals, files: { 'news.json': cachedNews, 'weather.json': cachedWeather }, own: { scale: 1.165, ox: 70, oy: 36, extra: 53 } });
+    const h2 = harness('aref_carlyrics', { signals, settings: { slides_github: 'onurciner/bmw-hubs/tree/main/slides' }, dataDir: h.ctx.dataDir, files: { 'news.json': cachedNews, 'weather.json': cachedWeather }, own: { scale: 1.165, ox: 70, oy: 36, extra: 53 } });
     await h2.ready();
     await new Promise((r) => setTimeout(r, 4200));
     later = 3200;
