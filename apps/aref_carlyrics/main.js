@@ -44,7 +44,7 @@ const { spell } = require('./speller');
 const decodeJpeg = require('./jpeg_decoder');
 const Png = require('./kit/png');
 
-const VERSION = '0.27.0';
+const VERSION = '0.27.1';
 const HOMEPAGE = 'https://github.com/arefahmad/idrive7-apps';
 const W = 1600, H = 520;
 const IFACES = [
@@ -325,11 +325,20 @@ mgu.run({
             }
 
             /* ---------- the page ---------- */
+            try { ctx.hideButton('BTN_SETTINGS'); } catch (e) { /* older kit */ }
             function openSettings() {
                 try {
-                    // the kit refreshes the HMI rows, then opens its Settings state
-                    if (typeof ctx.openSettings === 'function') { ctx.openSettings(); return; }
-                    if (ui.open) ui.open('SETTINGS');
+                    // two ways in: the kit's refreshed state, and the HMI's own Settings action.
+                    // (The bar button is hidden; its component is still the action the HMI knows.)
+                    if (typeof ctx.openSettings === 'function') ctx.openSettings();
+                    const b = ui.rhmi && ui.rhmi.getByName('BTN_SETTINGS');
+                    if (b && b.emit) setTimeout(function () { try { b.emit('action', {}); } catch (e) { /* older */ } }, 250);
+                    // if the renderer's surface stays in front of the HMI state, let the state show
+                    setTimeout(function () {
+                        try {
+                            if (ui.isVisible && ui.isVisible('SETTINGS') && ctx.display && ctx.display.gpu) ctx.display.gpu.show(false);
+                        } catch (e) { /* older kit */ }
+                    }, 600);
                 } catch (e) { log.warn('settings: ' + (e && e.message || e)); }
             }
             let probe = false;

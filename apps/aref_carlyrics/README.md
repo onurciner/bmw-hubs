@@ -4,7 +4,7 @@ One screen for the car: the news and a GitHub photo gallery on the left, the son
 and the weather and clock side by side on the right. Three columns, each a vertical stack of cards, Google Home style, built for an
 iDrive 7 head unit.
 
-Version 0.27.0 · iDrive 7 · package `aref_carlyrics`
+Version 0.27.1 · iDrive 7 · package `aref_carlyrics`
 
 ## What it shows
 
