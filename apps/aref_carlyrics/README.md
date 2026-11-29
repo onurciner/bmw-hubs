@@ -4,7 +4,7 @@ One screen for the car: the news and a GitHub photo gallery on the left, the son
 and the weather and clock side by side on the right. Three columns, each a vertical stack of cards, Google Home style, built for an
 iDrive 7 head unit.
 
-Version 0.24.0 · iDrive 7 · package `aref_carlyrics`
+Version 0.24.1 · iDrive 7 · package `aref_carlyrics`
 
 ## What it shows
 
@@ -106,7 +106,8 @@ Every value the car sends from the CarPlay and media interfaces, and the card ca
 
 ![Home-screen widget](../../docs/screenshots/aref_carlyrics/widget.png)
 
-Add it to the iDrive home screen like BMW's own widgets. Every 10 seconds it cycles through the weather
+Add it to the iDrive home screen like BMW's own widgets. Long news headlines wrap instead of running off the
+widget: up to three lines in the big size and two lines in the small size. Every 10 seconds it cycles through the weather
 (city, temperature, condition, time), the Galatasaray match (crests/score/minute) and the latest news
 headline. The small size shows the same states as two text lines.
 

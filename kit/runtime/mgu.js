@@ -560,7 +560,8 @@ function wireSettings(ctx) {
     })));
     // the app's own header tab / card button opens the refreshed settings screen without
     // having to emit an action on the (hidden) bar button
-    const openSettings = () => refresh().then(() => ui.open('SETTINGS')).catch((e) => log.warn('settings open: ' + e));
+    const openSettings = () => Promise.resolve().then(() => refresh()).catch((e) => log.warn('settings refresh: ' + e))
+        .then(() => ui.open('SETTINGS')).catch((e) => log.warn('settings open: ' + e));
     ctx.openSettings = openSettings;
     schema.forEach((s) => {
         const comp = 'SET_' + s.key.toUpperCase();

@@ -31,6 +31,24 @@ function fit(cv, s, size, w, opt) {
     return s + '...';
 }
 
+/** Word-wrap s to at most max lines at size, each line cut from the last with fit(). */
+function wrapWords(cv, s, size, w, max, opt) {
+    const words = String(s || '').split(/\s+/).filter(Boolean), lines = [];
+    let cur = '';
+    words.forEach((word) => {
+        const next = cur ? cur + ' ' + word : word;
+        if (!cur || cv.textWidth(next, size, opt) <= w) cur = next;
+        else { lines.push(cur); cur = word; }
+    });
+    if (cur) lines.push(cur);
+    if (lines.length > max) {
+        const rest = lines.slice(max - 1).join(' ');
+        lines.length = max - 1;
+        lines.push(fit(cv, rest, size, w, opt));
+    }
+    return lines.map((line) => fit(cv, line, size, w, opt));
+}
+
 function draw(cv, d, t) {
     const x0 = Math.round(WW * SAFE[0]), y0 = Math.round(WH * SAFE[1]), w = WW - 2 * x0;
     const tone = d.tone === 'crit' ? (t.crit || '#ff3b30') : d.tone === 'warn' ? (t.warn || '#ffb31a') : (t.accent2 || t.accent || '#2fa8e8');
@@ -38,10 +56,18 @@ function draw(cv, d, t) {
     cv.gradientRect(0, 0, WW, WH, [[0, t.panelTop || '#17181c'], [1, t.bg || '#050506']]);
     const L = { literal: true, font: d.medFont || 'label' }, B = { font: d.boldFont || 'bold', literal: true };
     cv.text(fit(cv, String(d.label || '').toUpperCase(), 14, w, B), x0, y0 + 20, 14, t.dim || '#8e9199', { font: d.boldFont || 'bold', spacing: 1.5, literal: true });
-    let size = 44;
-    while (size > 24 && cv.textWidth(String(d.value || ''), size, B) > w) size -= 2;
-    cv.text(fit(cv, d.value, size, w, B), x0, y0 + 20 + 22 + size * 0.8, size, d.tone && d.tone !== 'ok' ? tone : (t.text || '#ffffff'), B);
-    const subY = y0 + 20 + 22 + size * 0.8 + 32;
+    let size = 44, lines = [String(d.value || '')];
+    if (d.wrap) {
+        size = 32;
+        while (size > 22 && wrapWords(cv, d.value, size, w, 3, B).join(' ').length < String(d.value || '').length) size -= 2;
+        lines = wrapWords(cv, d.value, size, w, 3, B);
+    } else {
+        while (size > 24 && cv.textWidth(String(d.value || ''), size, B) > w) size -= 2;
+        lines = [fit(cv, d.value, size, w, B)];
+    }
+    const valueY = y0 + 20 + 22 + size * 0.8, lineH = Math.round(size * 1.15);
+    lines.forEach((line, i) => cv.text(line, x0, valueY + i * lineH, size, d.tone && d.tone !== 'ok' ? tone : (t.text || '#ffffff'), B));
+    const subY = valueY + (lines.length - 1) * lineH + 32;
     if (d.sub) cv.text(fit(cv, d.sub, 18, w, L), x0, subY, 18, '#d5d9e0', L);
     if (d.sub2) cv.text(fit(cv, d.sub2, 16, w, L), x0, subY + 24, 16, t.dim || '#8e9199', L);
     if (d.bar !== undefined && d.bar !== null) {
@@ -52,6 +78,25 @@ function draw(cv, d, t) {
     }
 }
 
+
+/** Split a long small-widget line into two lines at a word boundary. The HMI's small widget has two
+ *  single-line cells: line 1 ends at max1 characters, line 2 gets the rest (cut at max2). ASCII text. */
+function splitSmall(text, max1, max2) {
+    text = String(text || '').replace(/\s+/g, ' ').trim();
+    let first = '', rest = text;
+    while (rest) {
+        const m = /^(\S+)(?:\s+|$)/.exec(rest);
+        if (!m) break;
+        const word = m[1], next = first ? first + ' ' + word : word;
+        if (next.length > max1) break;
+        first = next;
+        rest = rest.slice(m[0].length);
+    }
+    if (!first) { first = text.slice(0, Math.max(0, max1 - 3)).replace(/\s+\S*$/, '') + '...'; rest = text.slice(max1); }
+    let second = rest.trim();
+    if (second.length > max2) second = second.slice(0, Math.max(0, max2 - 3)).replace(/\s+\S*$/, '') + '...';
+    return [first, second];
+}
 /**
  * Keep every placed widget showing content() (see above). opts.fps: how often content() is asked
  * (default once every 5 s). Does nothing on an app without a startWidget or on a unit without widgets.
@@ -99,4 +144,4 @@ const SPEC = {
     },
 };
 
-module.exports = { start, draw, SPEC, WW, WH };
+module.exports = { start, draw, SPEC, WW, WH, splitSmall, wrapWords };

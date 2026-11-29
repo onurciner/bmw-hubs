@@ -14,6 +14,8 @@ const Clock = require(path.join(APP, 'time', 'clock.js'));
 const Traffic = require(path.join(APP, 'traffic', 'trafficlight.js'));
 const Github = require(path.join(APP, 'github', 'gitslides.js'));
 const Speller = require(path.join(APP, 'github', 'speller.js'));
+const HW = require(path.join(__dirname, '..', 'kit', 'runtime', 'homewidget.js'));
+const { Canvas: TestCanvas } = require(path.join(__dirname, '..', 'kit', 'runtime', 'canvas.js'));
 // app modules require each other as './name' (installed side by side on the car)
 const Module = require('module');
 const resolve0 = Module._resolveFilename;
@@ -266,6 +268,26 @@ test('speller: the HMI text entry returns the confirmed text', async () => {
         },
     }) }) };
     assert.strictEqual(await Speller.spell(left, 'x'), null);
+});
+
+test('home widget: a long news headline wraps to the small widget\'s second line', () => {
+    const title = 'Israil de rakip liderler secim cikmazi icin kritik bir gun';
+    const lines = HW.splitSmall(title, 34, 44);
+    assert.ok(lines[0].length <= 34);
+    assert.ok(lines[1].length > 0);
+    assert.ok(lines[1].length <= 44);
+    assert.strictEqual(lines[0] + ' ' + lines[1], title);
+    const short = HW.splitSmall('Kisa haber', 34, 44);
+    assert.deepStrictEqual(short, ['Kisa haber', '']);
+    const huge = HW.splitSmall('a '.repeat(60), 34, 44);
+    assert.ok(huge[0].length <= 34 && huge[1].length <= 44);
+});
+
+test('home widget: the big news headline fills up to three lines', () => {
+    const cv = new TestCanvas(384, 256);
+    const lines = HW.wrapWords(cv, 'Turkiye de elektrikli arac sarj agi hizla buyuyor ve bu haber basligi uzuyor', 32, 316, 3, { font: 'bold' });
+    assert.ok(lines.length > 1 && lines.length <= 3);
+    lines.forEach((line) => assert.ok(cv.textWidth(line, 32, { font: 'bold' }) <= 316));
 });
 
 (async () => {

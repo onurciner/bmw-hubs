@@ -44,7 +44,7 @@ const { spell } = require('./speller');
 const decodeJpeg = require('./jpeg_decoder');
 const Png = require('./kit/png');
 
-const VERSION = '0.24.0';
+const VERSION = '0.24.1';
 const HOMEPAGE = 'https://github.com/arefahmad/idrive7-apps';
 const W = 1600, H = 520;
 const IFACES = [
@@ -992,10 +992,16 @@ mgu.run({
                     const item = news.current(1)[0];
                     const value = item ? item.title : T('HABER YOK', 'NO NEWS');
                     const source = item ? item.source : T('HABERLER ALINIYOR...', 'FETCHING NEWS...');
+                    // the HMI's small size has two single-line cells: continue a long headline on line 2
+                    const lines = HW.splitSmall(ascii(value), 34, 44);
+                    const src = ascii(source);
+                    let second = lines[1];
+                    if (!second) second = src + ' · ' + ascii(time);
+                    else if (second.length + src.length + 3 <= 44 && second.slice(-3) !== '...') second += ' · ' + src;
                     return Object.assign(fonts, {
                         label: T('HABERLER', 'NEWS') + (item && item.category ? ' · ' + item.category : ''),
-                        value: value, sub: source, sub2: time + ' · ' + date,
-                        small: [ascii(value), ascii(source + ' · ' + time)],
+                        value: value, sub: source, sub2: time + ' · ' + date, wrap: true,
+                        small: [lines[0], second],
                     });
                 }
                 const city = wd ? wd.city : '';
