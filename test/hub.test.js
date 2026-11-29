@@ -220,13 +220,13 @@ test('github slides: a folder is fetched, cached and loaded without the network'
             { type: 'file', name: 'b.png', sha: 'bbb', size: 100, download_url: 'https://raw.githubusercontent.com/o/r/main/b.png' },
             { type: 'dir', name: 'nested', sha: 'ccc' },
         ])) });
-        return Promise.resolve({ status: 200, body: Buffer.from([1, 2, 3]) });
+        return Promise.resolve({ status: 200, body: Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 0, 0, 0, 1]) });
     };
     const decode = () => ({ w: 2, h: 2, data: Buffer.alloc(16, 128) });
     const log = { info() {}, warn() {} };
     const slides = new Github.GithubSlides({ request, dataDir: dir, decode, log });
     slides.start('o/r/tree/main/pics');
-    for (let i = 0; i < 100 && slides.state().status !== 'ready'; i++) await wait(10);
+    for (let i = 0; i < 100 && slides.state().status !== 'ready' && slides.state().status !== 'error'; i++) await wait(10);
     const st = slides.state();
     assert.strictEqual(st.status, 'ready');
     assert.strictEqual(st.items.length, 2);
@@ -288,6 +288,27 @@ test('home widget: the big news headline fills up to three lines', () => {
     const lines = HW.wrapWords(cv, 'Turkiye de elektrikli arac sarj agi hizla buyuyor ve bu haber basligi uzuyor', 32, 316, 3, { font: 'bold' });
     assert.ok(lines.length > 1 && lines.length <= 3);
     lines.forEach((line) => assert.ok(cv.textWidth(line, 32, { font: 'bold' }) <= 316));
+});
+
+test('github slides: raw pictures fall back to the GitHub contents API', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hubs-github-api-'));
+    const request = (method, host, p) => {
+        if (host === 'api.github.com' && p.indexOf('/contents/folder/') >= 0) {
+            return Promise.resolve({ status: 200, body: Buffer.from(JSON.stringify({ encoding: 'base64', content: Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 0, 0, 0, 1]).toString('base64') })) });
+        }
+        if (host === 'api.github.com') return Promise.resolve({ status: 200, body: Buffer.from(JSON.stringify([
+            { type: 'file', name: 'a.jpg', sha: 'api-a', size: 100, path: 'folder/a.jpg', download_url: 'https://raw.githubusercontent.com/o/r/main/folder/a.jpg' },
+        ])) });
+        return Promise.resolve({ status: 500, body: Buffer.alloc(0) });
+    };
+    const decode = () => ({ w: 2, h: 2, data: Buffer.alloc(16, 128) });
+    const slides = new Github.GithubSlides({ request, dataDir: dir, decode, log: { info() {}, warn() {} } });
+    slides.start('o/r/tree/main/folder');
+    for (let i = 0; i < 100 && slides.state().status !== 'ready' && slides.state().status !== 'error'; i++) await wait(10);
+    const state = slides.state();
+    slides.stop();
+    assert.strictEqual(state.status, 'ready');
+    assert.strictEqual(state.items.length, 1);
 });
 
 (async () => {

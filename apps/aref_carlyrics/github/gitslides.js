@@ -22,7 +22,7 @@ const MAX_SLIDES = 8;
 const SYNC_MS = 10 * 60 * 1000;          // refresh a cached folder at most this often
 const IMAGE_MAX = 10 * 1024 * 1024;      // bytes one picture may be
 const API_MAX = 4 * 1024 * 1024;
-const UA = 'BMW-HUBS/0.25.0 (iDrive 7 head-unit app)';
+const UA = 'BMW-HUBS/0.25.2 (iDrive 7 head-unit app)';
 
 function normalize(input) {
     let s = String(input === undefined || input === null ? '' : input).trim();
@@ -87,6 +87,12 @@ function coverResize(src, sw, sh, dw, dh) {
 function extOf(name) {
     const m = /\.([a-z0-9]+)$/i.exec(String(name || ''));
     return m ? m[1].toLowerCase() : '';
+}
+
+/** A real JPEG or PNG, not an error page a host answered with 200. */
+function isImage(buf) {
+    return !!buf && buf.length > 8 && ((buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) ||
+        (buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47));
 }
 
 class GithubSlides {
@@ -225,13 +231,14 @@ class GithubSlides {
                 const name = String(f.name || ''), sha = String(f.sha || hash(name + '|' + f.download_url));
                 const have = old[sha + '|' + name];
                 if (have) { items.push(have); keep[have.file] = true; return; }
-                items.push({ name: name, sha: sha, file: sha + '.rgba', w: SLIDE_W, h: SLIDE_H, data: null, url: f.download_url });
+                items.push({ name: name, sha: sha, file: sha + '.rgba', w: SLIDE_W, h: SLIDE_H, data: null,
+                    url: f.download_url, path: f.path, ref: parsed.ref, owner: parsed.owner, repo: parsed.repo });
             });
             const load = (i) => {
                 if (i >= items.length || gen !== self.gen) return Promise.resolve();
                 const it = items[i];
                 if (it.data) return load(i + 1);
-                return self._getImage(it.url).then((buf) => {
+                return self._getImage(it).then((buf) => {
                     if (gen !== self.gen) return;
                     const ext = extOf(it.name);
                     const im = self.decode(buf, ext);
@@ -246,13 +253,16 @@ class GithubSlides {
                     self.log.info('github slides: ' + it.name + ' ' + im.w + 'x' + im.h + ' -> ' + SLIDE_W + 'x' + SLIDE_H);
                 }).catch((e) => {
                     self.log.warn('github slides: ' + it.name + ': ' + (e && e.message || e));
-                    it.failed = true;
+                    it.failed = true; it.error = String(e && e.message || e).slice(0, 100);
                 }).then(() => load(i + 1));
             };
             return load(0).then(() => {
                 if (gen !== self.gen) return;
                 const ok = items.filter((it) => it.data && !it.failed);
-                if (!ok.length) throw new Error('no picture could be read');
+                if (!ok.length) {
+                    const bad = items.filter((it) => it.error)[0];
+                    throw new Error(bad ? 'no picture could be read: ' + bad.error : 'no picture could be read');
+                }
                 self.items = ok;
                 self.fetchedAt = Date.now();
                 self.status = 'ready';
@@ -272,13 +282,31 @@ class GithubSlides {
         });
     }
 
-    _getImage(href) {
-        const u = url.parse(href);
-        if (!u.hostname) return Promise.reject(new Error('bad image URL'));
-        return this._get(u.hostname, u.path, 'image/jpeg,image/png,*/*', IMAGE_MAX).then((r) => {
-            if (r.status !== 200) throw new Error('image HTTP ' + r.status);
-            if (r.body.length > IMAGE_MAX) throw new Error('image too large');
-            return r.body;
+    _getImage(it) {
+        const fromRaw = (href) => {
+            const u = url.parse(href);
+            if (!u.hostname) return Promise.reject(new Error('bad image URL'));
+            return this._get(u.hostname, u.path, 'image/jpeg,image/png,*/*', IMAGE_MAX).then((r) => {
+                if (r.status !== 200) throw new Error('image HTTP ' + r.status);
+                if (r.body.length > IMAGE_MAX) throw new Error('image too large');
+                if (!isImage(r.body)) throw new Error('not an image');
+                return r.body;
+            });
+        };
+        // raw.githubusercontent.com first; if the car's uplink cannot reach it, the same file comes
+        // through the contents API's base64 (the listing host, which just answered)
+        return fromRaw(it.url).catch((rawErr) => {
+            if (!it.path || !it.ref) throw rawErr;
+            const p = '/repos/' + encodeURIComponent(it.owner) + '/' + encodeURIComponent(it.repo) + '/contents/' +
+                String(it.path).split('/').map(encodeURIComponent).join('/') + '?ref=' + encodeURIComponent(it.ref);
+            return this._get('api.github.com', p, 'application/vnd.github+json', API_MAX).then((r) => {
+                if (r.status !== 200) throw new Error('raw: ' + rawErr.message + '; API: HTTP ' + r.status);
+                const j = JSON.parse(r.body.toString('utf8'));
+                if (!j || j.encoding !== 'base64' || !j.content) throw new Error('raw: ' + rawErr.message + '; API: no content');
+                const buf = Buffer.from(String(j.content).replace(/\s+/g, ''), 'base64');
+                if (!isImage(buf)) throw new Error('raw: ' + rawErr.message + '; API: not an image');
+                return buf;
+            });
         });
     }
 
