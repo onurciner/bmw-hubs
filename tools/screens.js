@@ -162,6 +162,13 @@ async function carLyrics() {
             if (inst === 'CarPlayMedia') { h.currentItemMetadata(meta); h.currentItemTime({ elapsed: 24900, total: 212000 }); h.playerState('PLAYER_STATE_PLAY'); h.playbackSpeed(1000); }
             return Promise.resolve({ available: true, error: null });
         },
+        // the experimental traffic-light card: a green light, as matched on a car
+        proxy: () => Promise.resolve({ shutdown: () => Promise.resolve() }),
+        onAvailable: () => Promise.resolve(),
+        on: (proxy, name, fn) => {
+            if (name === 'RecognitionTrafficLightCamera') fn({ trafficLightID: 3, trafficLightColor: 2, trafficLightStatus: 0, trafficLightArrow: 0, qualityRecognitionTrafficLight: 10 });
+            return Promise.resolve();
+        },
     };
     const cover = fs.readFileSync(path.join(ROOT, 'test', 'fixtures', 'cover_demo.jpg'));
     const rss = (category, titles) => '<?xml version="1.0"?><rss><channel>' + titles.map((t, i) =>

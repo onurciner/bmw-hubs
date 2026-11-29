@@ -4,7 +4,7 @@ One screen for the car: the news on the left, the song playing in the middle, an
 side by side on the right. Three columns, each a vertical stack of cards, Google Home style, built for an
 iDrive 7 head unit.
 
-Version 0.19.0 · iDrive 7 · package `aref_carlyrics`
+Version 0.20.0 · iDrive 7 · package `aref_carlyrics`
 
 ## What it shows
 
@@ -18,9 +18,9 @@ Version 0.19.0 · iDrive 7 · package `aref_carlyrics`
   While the lookup runs, a standard BMW HUBS cover sits there with a loading ring; if no artwork is
   found, the standard cover stays. Synced lyrics from LRCLIB glide line by line under the
   title, with the progress bar and times below.
-- **Weather and clock** - current conditions and the chosen city from Open-Meteo, beside the local
-  time. The clock is the car's own clock; the default is **UTC+3**. The lower half of the
-  card is empty for now.
+- **Weather, clock, match and traffic light** - current conditions and the chosen city from Open-Meteo,
+  beside the local time. The clock is the car's own clock; the default is **UTC+3**. Below them, the
+  Galatasaray match strip and an experimental traffic-light indicator show what the car reports.
 
 ## Offline
 
@@ -44,11 +44,21 @@ at the bottom show the position and the transition is animated.
 |---|---|---|
 | Left | News | All cached headlines |
 | Middle | Now Playing | Full lyrics |
-| Right | Weather, clock and match | Calendar |
+| Right | Weather, clock, match and traffic light | Calendar |
 
 The second cards:
 
 ![The second card in each column](../../docs/screenshots/aref_carlyrics/hub-page2.png)
+
+## Experimental traffic light
+
+The small three-lamp head under the match strip reads BMW's own traffic-light recognition
+(`de.bmw.environmentalmodel.TrafficLightRecognitionFrontCameraLegacy`, service `0xD536`), not the camera
+picture. It is read-only and only works on a car whose interface catalog offers that service; otherwise it
+says **NO SERVICE**. Code `0` has been matched to red and code `2` to green on one car; yellow has not been
+matched, so other codes stay numbers with every lamp dark. The car sends the event only while the camera
+follows a light, and the indicator clears the colour after 1.5 seconds without a message. It is a
+curiosity, not a driving aid.
 
 ## Screens
 
@@ -62,7 +72,7 @@ Rendered on a PC from the app's own drawing code with made-up data (`tools/scree
 
 ![BMW HUBS](../../docs/screenshots/aref_carlyrics/hub.png)
 
-The news, song, lyrics, weather and clock are made up.
+The news, song, lyrics, weather, match and traffic light are made up.
 
 ### On the centre screen
 

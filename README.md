@@ -7,7 +7,7 @@ clock side by side on the right. Three columns, each a vertical stack of cards, 
 iDrive 7 (MGU) head unit.
 
 The app installs through [mgu-store](https://github.com/robertnisipeanu/mgu-store) and is built from
-source on the head unit. Version `0.19.0`; package id `aref_carlyrics`, display name **BMW HUBS**.
+source on the head unit. Version `0.20.0`; package id `aref_carlyrics`, display name **BMW HUBS**.
 
 ## The three columns
 
@@ -32,7 +32,7 @@ same standard cover stays there. Synced lyrics from [LRCLIB](https://lrclib.net)
 the progress bar and times below. Lyrics are kept per song, so a song played before still shows lyrics
 offline.
 
-### Weather, clock and match
+### Weather, clock, match and traffic light
 
 Current conditions and the chosen city come from [Open-Meteo](https://open-meteo.com)
 (no key, no account). The clock uses the car's own clock; the default is **UTC+3**. The weather and clock
@@ -40,9 +40,17 @@ sit side by side. Below them, the next **Galatasaray** match shows the two crest
 minute/date, exactly like the scoreboard in [bmw-cluster](https://github.com/onurciner/bmw-cluster). The
 last weather answer, its city offset and the match are cached, so the clock and score survive a restart.
 
+Under the match strip, a small three-lamp head shows the traffic light the front camera is following. It is
+**experimental** and read-only: the app subscribes to BMW's `TrafficLightRecognitionFrontCameraLegacy`
+service (`0xD536`) and reads its notifications, never the camera picture. On the car where the codes were
+matched, `0` is red and `2` is green; yellow has not been matched, so an unmapped code is shown as a number
+with every lamp dark. The service sends only while the camera follows a light, and the colour is dropped
+after 1.5 seconds without a message. It is not a driver aid: do not use it to decide whether to enter a
+junction.
+
 ![BMW HUBS](docs/screenshots/aref_carlyrics/hub.png)
 
-The news, song, lyrics, weather and clock in these screenshots are made up. The screens are
+The news, song, lyrics, weather, match and traffic light in these screenshots are made up. The screens are
 rendered on a PC from the app's own drawing code (`tools/screens.js`), not photos of a car.
 
 ## Card stacks
@@ -54,7 +62,7 @@ dots at the bottom show where in the stack you are. The transition is animated.
 |---|---|---|
 | Left | News | All cached headlines |
 | Middle | Now Playing | Full lyrics |
-| Right | Weather, clock and match | Calendar |
+| Right | Weather, clock, match and traffic light | Calendar |
 
 ![The second card in each column](docs/screenshots/aref_carlyrics/hub-page2.png)
 
@@ -135,6 +143,7 @@ apps/aref_carlyrics/     the app
   news/news.js           Turkish RSS feeds and cache
   weather/weather.js     Open-Meteo and cache
   weather/icons.js       weather glyphs
+  traffic/trafficlight.js  the experimental front-camera traffic light
   score/galatasaray.js   Galatasaray fixtures, live score and crests
   time/clock.js          local time and month calendar
   app.json               manifest, screens and settings
@@ -173,7 +182,7 @@ Never commit `dist/`, `oap-sdk/` or `node_modules/`.
 ## Privacy and safety
 
 The app is **read-only toward the car**: it subscribes to and reads fields, and never calls a method,
-writes a value, codes anything or controls the car. It draws only on the centre screen.
+writes a value, codes anything or controls the car. It draws only on the centre screen. The traffic-light indicator reads the car's recognition notifications; it never reads a camera picture.
 
 It has no account, no cloud and no analytics. Data stays in the app's data folder on the head unit. The
 only network requests are the RSS feeds, Open-Meteo, ESPN's fixtures/scores for Galatasaray, LRCLIB,

@@ -36,8 +36,9 @@ const WeatherLib = require('./weather');
 const PaintIcon = require('./icons');
 const Clock = require('./clock');
 const Match = require('./galatasaray');
+const TrafficLib = require('./trafficlight');
 
-const VERSION = '0.19.0';
+const VERSION = '0.20.0';
 const HOMEPAGE = 'https://github.com/arefahmad/idrive7-apps';
 const W = 1600, H = 520;
 const IFACES = [
@@ -151,6 +152,7 @@ mgu.run({
             const news = new NewsLib.News({ request: request, dataDir: ctx.dataDir, language: settings.get('language') }, log);
             const weather = new WeatherLib.Weather({ request: request, dataDir: ctx.dataDir, city: settings.get('weather_city') }, log);
             const match = new Match({ request: request, dataDir: ctx.dataDir }, log);
+            const traffic = new TrafficLib.TrafficLight(ctx.signals, log);
             // Inter (OFL), the open look-alike of Apple's SF Pro: data/fonts/, baked by tools/bake_fonts.py
             let F_BOLD = 'bold', F_MED = 'label';
             try {
@@ -613,6 +615,54 @@ mgu.run({
                 });
             }
 
+            /** The traffic light the front camera follows, below the match strip. Read-only, experimental. */
+            function drawTrafficLight(cv, x, y, w, now) {
+                const pX = x + PAD, pW = w - 2 * PAD, top = y + 340;
+                const RED = '#ff5a5f', GREEN = '#5fdd8a', AMBER = '#ffb74d';
+                cv.fillRect(pX, top, pW, 1, G.withAlpha(WHITE, 0.08));
+                cv.text(T('TRAFİK IŞIĞI', 'TRAFFIC LIGHT'), pX, top + 16, 9, ACCENT_WEATHER, { font: F_BOLD, spacing: 1.5, literal: true });
+                cv.text(T('DENEYSEL', 'EXPERIMENTAL'), pX + pW, top + 16, 8, G.withAlpha(AMBER, 0.65), { font: F_MED, align: 'right', spacing: 1, literal: true });
+                const st = traffic.state(now);
+                const secs = st.age === null ? '' : (st.age < 1000 ? Math.round(st.age) + ' ms' : (st.age / 1000).toFixed(st.age < 10000 ? 1 : 0) + T(' sn', ' s'));
+                let head, detail, tone = G.withAlpha(WHITE, 0.45);
+                if (st.status === 'red' || st.status === 'green') {
+                    head = st.status === 'red' ? T('KIRMIZI', 'RED') : T('YEŞİL', 'GREEN');
+                    tone = st.status === 'red' ? RED : GREEN;
+                    detail = T('KOD ', 'CODE ') + st.code + (st.quality !== null && st.quality !== undefined ? T(' · KALİTE ', ' · QUALITY ') + st.quality : '') + (secs ? ' · ' + secs : '');
+                } else if (st.status === 'unknown') {
+                    head = T('KOD ', 'CODE ') + st.code;
+                    tone = AMBER;
+                    detail = T('RENK EŞLEŞTİRİLMEDİ', 'COLOUR NOT MATCHED') + (secs ? ' · ' + secs : '');
+                } else if (st.status === 'none') {
+                    head = T('IŞIK YOK', 'NO LIGHT');
+                    detail = T('KAMERA BİR IŞIK TAKİP ETMİYOR', 'THE CAMERA IS NOT FOLLOWING A LIGHT');
+                } else if (st.status === 'waiting') {
+                    head = T('BEKLENİYOR', 'WAITING');
+                    detail = T('KAMERA VERİSİ BEKLENİYOR', 'WAITING FOR CAMERA DATA');
+                } else if (st.status === 'stale') {
+                    head = T('VERİ YOK', 'NO DATA');
+                    detail = T('SON VERİ ', 'LAST DATA ') + secs + T(' ÖNCE', ' AGO');
+                } else if (st.status === 'unavailable') {
+                    head = T('SERVİS YOK', 'NO SERVICE');
+                    detail = T('BU ARAÇTA TRAFİK IŞIĞI VERİSİ YOK', 'NO TRAFFIC-LIGHT DATA ON THIS CAR');
+                } else {
+                    head = T('BEKLENİYOR', 'WAITING');
+                    detail = T('KAMERA VERİSİ BEKLENİYOR', 'WAITING FOR CAMERA DATA');
+                }
+                // a small three-lamp head: only the matched red and green are ever lit
+                const hx = pX + 2, hy = top + 25, hw = 26, hh = 58, cx = hx + hw / 2;
+                cv.roundRect(hx, hy, hw, hh, 8, '#090b0f');
+                cv.strokeRoundRect(hx, hy, hw, hh, 8, 1, G.withAlpha(WHITE, 0.10));
+                [['red', RED], ['yellow', '#ffb300'], ['green', GREEN]].forEach(function (lamp, i) {
+                    const on = st.status === lamp[0], ly = hy + 11 + i * 18;
+                    if (on) cv.circle(cx, ly, 9, G.withAlpha(lamp[1], 0.20));
+                    cv.circle(cx, ly, 6.3, on ? lamp[1] : G.withAlpha(lamp[1], 0.13));
+                });
+                const tx = hx + hw + 14, tw = pX + pW - tx;
+                cv.text(fitRaw(cv, head, 21, tw, { font: F_BOLD }), tx, hy + 25, 21, tone, { font: F_BOLD, literal: true });
+                cv.text(fitRaw(cv, detail, 10, tw, { font: F_MED }), tx, hy + 44, 10, G.withAlpha(WHITE, 0.42), { font: F_MED, spacing: 0.8, literal: true });
+            }
+
             function drawWeather(cv, x, y, w, h, now) {
                 cardBase(cv, x, y, w, h, ACCENT_WEATHER);
                 const wd = weather.state(), right = weatherStatus(wd);
@@ -640,6 +690,7 @@ mgu.run({
                 cv.text(Clock.dateText(d, lang()), rightEdge, top + 106, 13, G.withAlpha(WHITE, 0.56), { font: F_MED, align: 'right', literal: true });
                 cv.fillRect(x + PAD + colW + Math.floor(gap / 2), top - 2, 1, 154, G.withAlpha(WHITE, 0.06));
                 drawMatch(cv, x, y, w);
+                drawTrafficLight(cv, x, y, w, now);
             }
 
             /* ---------- the three vertical card stacks ---------- */
@@ -826,6 +877,8 @@ mgu.run({
                 L.push('', '== weather');
                 const wd = weather.state();
                 L.push(wd ? JSON.stringify(wd) : 'no cached answer');
+                L.push('', '== traffic light (experimental)');
+                L.push(JSON.stringify(traffic.snapshot()));
                 L.push('', '== news');
                 const ns = news.status(net.online());
                 L.push(JSON.stringify(ns));
@@ -870,6 +923,10 @@ mgu.run({
                     rows.push(T('Haberler: ', 'News: ') + ns.count + T(' önbellekte, ', ' cached, ') + (ns.fetchedAt ? ago(ns.fetchedAt) : T('hiç alınmadı', 'never fetched')));
                     const wd = weather.state();
                     rows.push(T('Hava: ', 'Weather: ') + (wd ? wd.city + ' ' + Math.round(wd.temp) + '°, ' + ago(wd.at) : T('önbellek yok', 'no cached answer')));
+                    const tl = traffic.snapshot();
+                    rows.push(T('Trafik ışığı: ', 'Traffic light: ') + tl.status + T(', ', ', ') + tl.count + T(' olay', ' events') +
+                        (tl.latest ? T(' · kod ', ' · code ') + tl.latest.color + ' · id ' + tl.latest.id + T(' · kalite ', ' · quality ') + tl.latest.quality : '') +
+                        (tl.error ? ' · ' + tl.error : '') + (tl.age === null ? '' : ' · ' + Math.round(tl.age) + ' ms'));
                 }
                 const pages = Math.max(1, Math.ceil(rows.length / PER)), pg = vpage % pages;
                 rows.slice(pg * PER, pg * PER + PER).forEach((r, k) => cv.text(fit(cv, r, 19, A.w - 32), A.x + 16, A.y + 66 + k * 24, 19, k % 2 ? t.dim : t.text, { literal: true }));
@@ -900,6 +957,7 @@ mgu.run({
             news.start();
             weather.start();
             match.start();
+            traffic.start();
 
             // BMW's volume signal, logged only (kept from Car Lyrics' probe)
             (async () => {
@@ -921,6 +979,7 @@ mgu.run({
                 idle = true;
                 np.pause(); cur = null; clk = null;
                 news.stop(); weather.stop(); match.stop();
+                traffic.stop();
                 if (artwork.cache) artwork.cache.clear();
                 if (lyrics.cache) lyrics.cache.clear();
                 if (typeof global.gc === 'function') { try { global.gc(); } catch (e) { /* */ } }
@@ -935,6 +994,7 @@ mgu.run({
                     idle = false;
                     np.start().then(() => log.info('awake: subscribed again'), (e) => log.error('nowplaying restart: ' + (e && e.message)));
                     news.start(); weather.start(); match.start();
+                    traffic.start();
                 }
             }));
             if (ui.isVisible && !ui.isVisible('MAIN')) idleTimer = setTimeout(goIdle, IDLE_MS);
