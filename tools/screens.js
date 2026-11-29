@@ -220,12 +220,33 @@ async function carLyrics() {
     };
     const weather = {
         latitude: 39.93, longitude: 32.86, utc_offset_seconds: 10800, timezone: 'Europe/Istanbul',
-        current: { temperature_2m: 18.4, apparent_temperature: 17.9, is_day: 1, weather_code: 1 },
-        daily: { temperature_2m_max: [22.1], temperature_2m_min: [9.4] },
+        current: { time: '2026-11-06T18:42', temperature_2m: 18.4, apparent_temperature: 17.9, is_day: 1, weather_code: 1 },
+        hourly: {
+            time: ['2026-11-06T18:00', '2026-11-06T21:00', '2026-11-07T00:00', '2026-11-07T03:00',
+                '2026-11-07T06:00', '2026-11-07T09:00', '2026-11-07T12:00', '2026-11-07T15:00',
+                '2026-11-07T18:00', '2026-11-07T21:00', '2026-11-08T00:00', '2026-11-08T03:00'],
+            temperature_2m: [18, 16, 13, 11, 10, 14, 19, 21, 18, 15, 12, 10],
+            weather_code: [1, 2, 0, 0, 45, 1, 2, 3, 61, 61, 3, 0],
+            precipitation_probability: [10, 20, 0, 0, 5, 10, 15, 30, 70, 80, 40, 10],
+            is_day: [1, 0, 0, 0, 0, 1, 1, 1, 0, 0, 0, 0],
+        },
+        daily: {
+            time: ['2026-11-06', '2026-11-07', '2026-11-08', '2026-11-09', '2026-11-10'],
+            weather_code: [1, 2, 61, 3, 0],
+            temperature_2m_max: [22.1, 21.0, 17.0, 15.0, 19.0],
+            temperature_2m_min: [9.4, 10.0, 8.0, 6.0, 7.0],
+            precipitation_probability_max: [10, 20, 80, 35, 0],
+        },
     };
+    const potd = '<?xml version="1.0"?><rss><channel><item>' +
+        '<title>Wikimedia Commons picture of the day for November 6</title>' +
+        '<description>&lt;div class=&quot;mw-content-ltr&quot;&gt;&lt;img src=&quot;https://thumb.wikimedia.org/wikipedia/commons/thumb/x/960px-cover.jpg&quot; width=&quot;300&quot;/&gt;&lt;div class=&quot;description en&quot;&gt;A sample picture of the day for BMW HUBS.&lt;/div&gt;&lt;/div&gt;</description>' +
+        '<pubDate>Fri, 06 Nov 2026 00:00:00 GMT</pubDate></item></channel></rss>';
     stubs['./http'] = { client: () => ({ online: () => true, request: (m, host, p) => {
         if (feeds[host + p] !== undefined) return Promise.resolve({ status: 200, body: Buffer.from(feeds[host + p]) });
         if (host === 'api.open-meteo.com') return Promise.resolve({ status: 200, body: Buffer.from(JSON.stringify(weather)) });
+        if (host === 'commons.wikimedia.org') return Promise.resolve({ status: 200, body: Buffer.from(potd) });
+        if (host === 'thumb.wikimedia.org') return Promise.resolve({ status: 200, body: cover });
         if (host === 'site.api.espn.com') return Promise.resolve({ status: 200, body: Buffer.from(JSON.stringify(fixture)) });
         if (host === 'sports.core.api.espn.com') {
             if (p.indexOf('/status') >= 0) return Promise.resolve({ status: 200, body: Buffer.from(JSON.stringify({ type: { state: 'in', description: 'Second Half' }, displayClock: "67'" })) });
@@ -264,6 +285,11 @@ async function carLyrics() {
     h.touch(1, 1200, 300); h.touch(2, 1200, 150); h.touch(3, 1200, 150);
     later = 1000;
     await h.shot('MAIN', 'hub-page2.png');
+    // swipe the media and weather columns again: lyrics and the forecast
+    h.touch(1, 700, 300); h.touch(2, 700, 150); h.touch(3, 700, 150);
+    h.touch(1, 1200, 300); h.touch(2, 1200, 150); h.touch(3, 1200, 150);
+    later = 2600;
+    await h.shot('MAIN', 'hub-page3.png');
     later = 0;
     h.ctx.settings.set('slides_github', '');
     await new Promise((r) => setTimeout(r, 120));

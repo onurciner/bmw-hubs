@@ -158,10 +158,11 @@ class Weather {
         this.fetching = true;
         const query = '/v1/forecast?latitude=' + this.city.lat + '&longitude=' + this.city.lon +
             '&current=temperature_2m,apparent_temperature,is_day,weather_code' +
-            '&daily=temperature_2m_max,temperature_2m_min' +
-            '&timezone=auto&forecast_days=1';
+            '&hourly=temperature_2m,weather_code,precipitation_probability,is_day' +
+            '&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max' +
+            '&timezone=auto&forecast_days=5';
         this.request('GET', 'api.open-meteo.com', query, {
-            'User-Agent': 'BMW-HUBS/0.27.1', 'Accept': 'application/json',
+            'User-Agent': 'BMW-HUBS/0.28.0', 'Accept': 'application/json',
         }).then((r) => {
             if (r.status !== 200) throw new Error('HTTP ' + r.status);
             const j = JSON.parse(r.body.toString('utf8'));
@@ -171,6 +172,28 @@ class Weather {
             const low = day.temperature_2m_min && day.temperature_2m_min[0];
             const code = isNum(cur.weather_code) ? cur.weather_code : 3;
             const isDay = cur.is_day !== 0;
+            const hourly = { time: [], temp: [], code: [], pop: [], isDay: [] };
+            const ht = Array.isArray((j.hourly || {}).time) ? j.hourly.time : [];
+            const htemp = Array.isArray((j.hourly || {}).temperature_2m) ? j.hourly.temperature_2m : [];
+            const hcode = Array.isArray((j.hourly || {}).weather_code) ? j.hourly.weather_code : [];
+            const hpop = Array.isArray((j.hourly || {}).precipitation_probability) ? j.hourly.precipitation_probability : [];
+            const hday = Array.isArray((j.hourly || {}).is_day) ? j.hourly.is_day : [];
+            for (let i = 0; i < ht.length && isNum(htemp[i]); i++) {
+                hourly.time.push(String(ht[i]));
+                hourly.temp.push(htemp[i]);
+                hourly.code.push(isNum(hcode[i]) ? hcode[i] : 3);
+                hourly.pop.push(isNum(hpop[i]) ? hpop[i] : null);
+                hourly.isDay.push(hday[i] === undefined ? true : hday[i] !== 0);
+            }
+            const daily = [];
+            const dtime = Array.isArray((j.daily || {}).time) ? j.daily.time : [];
+            const dcode = Array.isArray((j.daily || {}).weather_code) ? j.daily.weather_code : [];
+            const dmax = Array.isArray((j.daily || {}).temperature_2m_max) ? j.daily.temperature_2m_max : [];
+            const dmin = Array.isArray((j.daily || {}).temperature_2m_min) ? j.daily.temperature_2m_min : [];
+            const dpop = Array.isArray((j.daily || {}).precipitation_probability_max) ? j.daily.precipitation_probability_max : [];
+            for (let i = 0; i < dtime.length && isNum(dmax[i]) && isNum(dmin[i]); i++) {
+                daily.push({ date: String(dtime[i]), code: isNum(dcode[i]) ? dcode[i] : 3, high: dmax[i], low: dmin[i], pop: isNum(dpop[i]) ? dpop[i] : null });
+            }
             const d = {
                 temp: cur.temperature_2m,
                 feels: isNum(cur.apparent_temperature) ? cur.apparent_temperature : null,
@@ -180,6 +203,9 @@ class Weather {
                 isDay: isDay,
                 icon: iconOf(code, isDay),
                 text: textOf(code, 'en'),
+                now: typeof cur.time === 'string' ? cur.time : '',
+                hourly: hourly,
+                daily: daily,
                 utcOffsetSeconds: isNum(j.utc_offset_seconds) ? j.utc_offset_seconds : null,
                 timezone: typeof j.timezone === 'string' ? j.timezone : '',
                 at: Date.now(),

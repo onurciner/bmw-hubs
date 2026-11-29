@@ -4,7 +4,7 @@ One screen for the car: the news and a GitHub photo gallery on the left, the son
 and the weather and clock side by side on the right. Three columns, each a vertical stack of cards, Google Home style, built for an
 iDrive 7 head unit.
 
-Version 0.27.1 · iDrive 7 · package `aref_carlyrics`
+Version 0.28.0 · iDrive 7 · package `aref_carlyrics`
 
 ## What it shows
 
@@ -21,10 +21,12 @@ Version 0.27.1 · iDrive 7 · package `aref_carlyrics`
 - **Weather, clock, match and traffic light** - current conditions and the chosen city from Open-Meteo,
   beside the local time. The clock is the car's own clock; the default is **UTC+3**. Below them, the
   Galatasaray match strip and an experimental traffic-light indicator show what the car reports.
+- **Photo of the day** - Wikimedia Commons' Picture of the Day on the media column's second card.
+- **Forecast** - the next hours and five days from Open-Meteo on the weather column's third card.
 
 ## Offline
 
-News, weather, lyrics, covers and the GitHub pictures are all cached in the app's data folder:
+News, weather, lyrics, covers, the GitHub pictures and the photo of the day are all cached in the app's data folder:
 
 - **News** - the last merged RSS items (`news.json`) stay on the card; a failed refresh never clears them.
 - **Weather** - the last answer (`weather.json`) stays, with its age and the city's UTC offset.
@@ -32,6 +34,7 @@ News, weather, lyrics, covers and the GitHub pictures are all cached in the app'
 - **Covers** - the car's own `COVER_FILE` is used first; downloaded covers are kept on disk (`covers/`).
 - **GitHub pictures** - the last folder is kept cropped to the card (`github/<hash>/`), so the slideshow
   still runs when the car has no internet.
+- **Photo of the day** - the Commons picture and its caption are kept in `dayphoto/`.
 
 The cards mark a cached answer as **CACHED** or **OFFLINE** instead of hiding it.
 
@@ -42,15 +45,19 @@ The cards mark a cached answer as **CACHED** or **OFFLINE** instead of hiding it
 Each column is its own vertical stack. Swipe a card up to reveal the next one, down to go back; the dots
 at the bottom show the position and the transition is animated.
 
-| Column | First card | Second card |
-|---|---|---|
-| Left | News | GitHub image gallery |
-| Middle | Now Playing | Full lyrics |
-| Right | Weather, clock, match and traffic light | Calendar |
+| Column | Cards |
+|---|---|
+| Left | News → GitHub image gallery |
+| Middle | Now Playing → Photo of the day → Full lyrics |
+| Right | Weather, clock, match and traffic light → Calendar → Forecast |
 
 The second cards:
 
 ![The second card in each column](../../docs/screenshots/aref_carlyrics/hub-page2.png)
+
+The third cards:
+
+![The third card in the middle and right columns](../../docs/screenshots/aref_carlyrics/hub-page3.png)
 
 ## GitHub gallery
 
@@ -65,6 +72,16 @@ The app lists the folder through GitHub's public contents API, keeps up to eight
 each to the card and stores the pixels in the app's data folder. The slideshow changes every seven seconds
 and refreshes the folder at most every ten minutes. Only public repositories without a token are read;
 private repositories are not supported.
+
+### Photo of the day
+
+The second card of the media column shows Wikimedia Commons' **Picture of the Day** with its caption and
+source. It is cached as pixels, so the last picture stays when the car is offline.
+
+### Forecast
+
+The third card of the weather column shows the next hours and a five-day forecast from the same Open-Meteo
+answer as the weather card. The hourly row steps every three hours.
 
 ## Experimental traffic light
 

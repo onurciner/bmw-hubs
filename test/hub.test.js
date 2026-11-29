@@ -15,6 +15,7 @@ const Traffic = require(path.join(APP, 'traffic', 'trafficlight.js'));
 const Github = require(path.join(APP, 'github', 'gitslides.js'));
 const Speller = require(path.join(APP, 'github', 'speller.js'));
 const HW = require(path.join(__dirname, '..', 'kit', 'runtime', 'homewidget.js'));
+const DayPhoto = require(path.join(APP, 'photo', 'dayphoto.js'));
 const { Canvas: TestCanvas } = require(path.join(__dirname, '..', 'kit', 'runtime', 'canvas.js'));
 // app modules require each other as './name' (installed side by side on the car)
 const Module = require('module');
@@ -332,6 +333,46 @@ test('github slides: a full app quota keeps the pictures in memory', async () =>
         assert.strictEqual(st.items.length, 1);
         assert.strictEqual(st.items[0].file, null);
     } finally { fs.writeFileSync = realWrite; slides.stop(); }
+});
+
+test('weather: the forecast carries hourly slots and five days', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hubs-forecast-'));
+    const answer = {
+        utc_offset_seconds: 10800, timezone: 'Europe/Istanbul',
+        current: { time: '2026-11-06T18:42', temperature_2m: 18.4, apparent_temperature: 17.9, is_day: 1, weather_code: 1 },
+        hourly: {
+            time: ['2026-11-06T18:00', '2026-11-06T21:00', '2026-11-07T00:00'],
+            temperature_2m: [18, 16, 13], weather_code: [1, 2, 0],
+            precipitation_probability: [10, 20, 0], is_day: [1, 0, 0],
+        },
+        daily: {
+            time: ['2026-11-06', '2026-11-07'], weather_code: [1, 2],
+            temperature_2m_max: [22, 21], temperature_2m_min: [9, 10], precipitation_probability_max: [10, 20],
+        },
+    };
+    const w = new Weather.Weather({ dataDir: dir, city: 'ankara', request: () => Promise.resolve({ status: 200, body: Buffer.from(JSON.stringify(answer)) }) }, { info() {}, warn() {} });
+    w.start();
+    await wait(80);
+    const s = w.state();
+    assert.strictEqual(s.hourly.time.length, 3);
+    assert.strictEqual(s.hourly.temp[1], 16);
+    assert.strictEqual(s.daily.length, 2);
+    assert.strictEqual(s.daily[1].high, 21);
+    assert.strictEqual(s.daily[1].pop, 20);
+    assert.strictEqual(s.now, '2026-11-06T18:42');
+    w.stop();
+});
+
+test('photo of the day: the Commons feed gives a 960 px image and its caption', () => {
+    const xml = '<?xml version="1.0"?><rss><channel><item><title>Picture</title>' +
+        '<description>&lt;div&gt;&lt;img src=&quot;https://thumb.wikimedia.org/x/330px-cover.jpg&quot; ' +
+        'srcset=&quot;https://thumb.wikimedia.org/x/330px-cover.jpg 1x, https://thumb.wikimedia.org/x/960px-cover.jpg 2x&quot;/&gt;' +
+        '&lt;div class=&quot;description en&quot;&gt;A &amp;amp; B in the mountains.&lt;/div&gt;&lt;/div&gt;</description>' +
+        '<pubDate>Fri, 06 Nov 2026 00:00:00 GMT</pubDate></item></channel></rss>';
+    const p = DayPhoto.parseFeed(xml);
+    assert.ok(/960px-cover\.jpg/.test(p.image));
+    assert.strictEqual(p.caption, 'A & B in the mountains.');
+    assert.strictEqual(DayPhoto.parseFeed('<rss></rss>'), null);
 });
 
 (async () => {

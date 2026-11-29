@@ -40,11 +40,12 @@ const Clock = require('./clock');
 const Match = require('./galatasaray');
 const TrafficLib = require('./trafficlight');
 const GithubLib = require('./gitslides');
+const DayPhoto = require('./dayphoto');
 const { spell } = require('./speller');
 const decodeJpeg = require('./jpeg_decoder');
 const Png = require('./kit/png');
 
-const VERSION = '0.27.1';
+const VERSION = '0.28.0';
 const HOMEPAGE = 'https://github.com/arefahmad/idrive7-apps';
 const W = 1600, H = 520;
 const IFACES = [
@@ -73,7 +74,8 @@ const LINE_HEIGHT = 1.5;          // line-height for the card's text blocks
 const V_GAP = 20, STACK_ANIM = 280; // vertical card stack gap and transition time
 const SLIDE_MS = 7000, SLIDE_FADE_MS = 650; // GitHub gallery: one picture, then the next
 const SLIDE_IDS = [200, 201, 202, 203, 204, 205, 206, 207];
-const ACCENT_NEWS = '#ff8a65', ACCENT_WEATHER = '#5ec8ff', ACCENT_MEDIA = '#c9a7ff', ACCENT_GALLERY = '#78d7b0';
+const PHOTO_ID = 210;
+const ACCENT_NEWS = '#ff8a65', ACCENT_WEATHER = '#5ec8ff', ACCENT_MEDIA = '#c9a7ff', ACCENT_GALLERY = '#78d7b0', ACCENT_PHOTO = '#ffc75f';
 const WHITE = '#ffffff';
 const DIM = '#9aa3b2';
 const easeOut = (e) => 1 - Math.pow(1 - Math.max(0, Math.min(1, e)), 3);
@@ -171,14 +173,13 @@ mgu.run({
             const weather = new WeatherLib.Weather({ request: request, dataDir: ctx.dataDir, city: settings.get('weather_city') }, log);
             const match = new Match({ request: request, dataDir: ctx.dataDir }, log);
             const traffic = new TrafficLib.TrafficLight(ctx.signals, log);
-            const slides = new GithubLib.GithubSlides({
-                request: request, dataDir: ctx.dataDir, log: log,
-                decode: function (buf, ext) {
-                    if (ext === 'png') return Png.decode(buf);
-                    const im = decodeJpeg(buf, { useTArray: true, formatAsRGBA: true, maxResolutionInMP: 8, maxMemoryUsageInMB: 64 });
-                    return { w: im.width, h: im.height, data: im.data };
-                },
-            });
+            const decodeImage = function (buf, ext) {
+                if (ext === 'png' || (buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47)) return Png.decode(buf);
+                const im = decodeJpeg(buf, { useTArray: true, formatAsRGBA: true, maxResolutionInMP: 8, maxMemoryUsageInMB: 64 });
+                return { w: im.width, h: im.height, data: im.data };
+            };
+            const slides = new GithubLib.GithubSlides({ request: request, dataDir: ctx.dataDir, log: log, decode: decodeImage });
+            const photo = new DayPhoto.DayPhoto({ request: request, dataDir: ctx.dataDir, log: log, decode: decodeImage, resize: GithubLib.coverResize });
             // Inter (OFL), the open look-alike of Apple's SF Pro: data/fonts/, baked by tools/bake_fonts.py
             let F_BOLD = 'bold', F_MED = 'label';
             try {
@@ -291,6 +292,20 @@ mgu.run({
                 if (key !== galleryKey) { galleryKey = key; galleryAt = Date.now(); }
             }
             slides.onChange(guard('github slides', () => { uploadSlides(); busy(Date.now() + 300); }));
+
+            /* ---------- photo of the day ---------- */
+            let photoVer = 0;
+            function uploadPhoto() {
+                const st = photo.state();
+                if (st.image && st.w && st.h && st.at !== photoVer) {
+                    record.setImage(PHOTO_ID, st.w, st.h, st.image);
+                    photoVer = st.at;
+                } else if (!st.image && photoVer) {
+                    record.dropImage(PHOTO_ID);
+                    photoVer = 0;
+                }
+            }
+            photo.onChange(guard('day photo', () => { uploadPhoto(); busy(Date.now() + 300); }));
             function setBack(a, P, now) {
                 const key = a ? 'a' + a.ver : 'p' + (cur ? cur.title + '|' + cur.artist : '');
                 if (key === back.key) { back.P = P; return; }
@@ -618,6 +633,38 @@ mgu.run({
                     x, y + 58, 15, G.withAlpha(WHITE, 0.3), { font: F_MED, literal: true });
             }
 
+            /** The media column's second card: Wikimedia Commons' picture of the day. */
+            function drawPhotoPage(cv, x, y, w, h, now) {
+                cardBase(cv, x, y, w, h, ACCENT_PHOTO);
+                cardHead(cv, x, y, w, T('GÜNÜN FOTOĞRAFI', 'PHOTO OF THE DAY'), ACCENT_PHOTO, '');
+                const st = photo.state();
+                const live = st.at && !st.error && Date.now() - st.at < 12 * 60 * 60 * 1000;
+                const pill = st.status === 'error' ? [T('HATA', 'ERROR'), '#ff8a65'] : (st.status === 'loading' || st.loading) && !st.image ? [T('YÜKLENİYOR', 'LOADING'), ACCENT_PHOTO] : live ? [T('CANLI', 'LIVE'), '#76d49b'] : [T('ÖNBELLEK', 'CACHED'), '#ffb74d'];
+                statusPill(cv, x + w - PAD, y + 22, pill[0], pill[1]);
+                const ix = x + PAD, iw = w - 2 * PAD, iy = y + 64, ih = Math.max(150, Math.min(300, h - 158));
+                if (!st.image) {
+                    if (st.status === 'loading' || st.loading) {
+                        drawSpinner(cv, ix + iw / 2, iy + ih / 2 - 10, 22, ACCENT_PHOTO);
+                        cv.text(T('FOTOĞRAF ALINIYOR...', 'LOADING PHOTO...'), x + w / 2, iy + ih / 2 + 38, 14, G.withAlpha(WHITE, 0.55), { font: F_BOLD, align: 'center', literal: true });
+                        busy(now + 200);
+                    } else {
+                        cv.text(T('FOTOĞRAF YOK', 'NO PHOTO'), x + w / 2, iy + 80, 22, G.withAlpha(WHITE, 0.55), { font: F_BOLD, align: 'center', literal: true });
+                        cv.text(fitRaw(cv, st.error || T('Wikimedia Commons yanıtı bekleniyor.', 'Waiting for the Wikimedia Commons answer.'), 11, iw, { font: F_MED }), x + w / 2, iy + 110, 11, G.withAlpha(WHITE, 0.4), { font: F_MED, align: 'center', literal: true });
+                    }
+                    return;
+                }
+                if (photoVer !== st.at) uploadPhoto();
+                const sc = Math.max(iw / st.w, ih / st.h), dw = st.w * sc, dh = st.h * sc;
+                cv.clip(ix, iy, iw, ih);
+                cv.image(PHOTO_ID, ix + (iw - dw) / 2, iy + (ih - dh) / 2, dw, dh);
+                cv.noclip();
+                cv.strokeRoundRect(ix, iy, iw, ih, 14, 1, G.withAlpha(WHITE, 0.12));
+                const cap = st.caption || st.file || '';
+                const cy = iy + ih + 20;
+                wrapRaw(cv, cap, 12, iw, 2, { font: F_MED }).forEach((line, i) => cv.text(line, ix, cy + i * 18, 12, G.withAlpha(WHITE, i ? 0.55 : 0.78), { font: F_MED, literal: true }));
+                cv.text('WIKIMEDIA COMMONS' + (st.date ? ' · ' + String(st.date).replace(/\s+\d\d:\d\d:\d\d.*$/, '') : ''), ix, y + h - 18, 8, G.withAlpha(WHITE, 0.24), { font: F_MED, spacing: 1, literal: true });
+            }
+
             /** The media column's second card: a fuller lyrics page. */
             function drawLyricsPage(cv, x, y, w, h, now) {
                 cardBase(cv, x, y, w, h, ACCENT_MEDIA);
@@ -807,6 +854,61 @@ mgu.run({
                 cv.text(fitRaw(cv, detail, 10, tw, { font: F_MED }), tx, hy + 44, 10, G.withAlpha(WHITE, 0.42), { font: F_MED, spacing: 0.8, literal: true });
             }
 
+            /** The weather column's third card: the next hours and the five-day forecast. */
+            function drawForecastPage(cv, x, y, w, h, now) {
+                cardBase(cv, x, y, w, h, ACCENT_WEATHER);
+                cardHead(cv, x, y, w, T('HAVA TAHMİNİ', 'FORECAST'), ACCENT_WEATHER, '');
+                const wd = weather.state();
+                const pX = x + PAD, pW = w - 2 * PAD;
+                if (!wd) {
+                    cv.text(T('TAHMİN YOK', 'NO FORECAST'), x + w / 2, y + 120, 22, G.withAlpha(WHITE, 0.55), { font: F_BOLD, align: 'center', literal: true });
+                    cv.text(T('Open-Meteo yanıtı bekleniyor.', 'Waiting for the Open-Meteo answer.'), x + w / 2, y + 150, 12, G.withAlpha(WHITE, 0.4), { font: F_MED, align: 'center', literal: true });
+                    return;
+                }
+                let ty = y + 76;
+                const hourly = wd.hourly;
+                if (hourly && hourly.time && hourly.time.length) {
+                    cv.text(T('SAATLIK', 'HOURLY'), pX, ty + 10, 9, G.withAlpha(WHITE, 0.35), { font: F_BOLD, spacing: 1.4, literal: true });
+                    const nowKey = wd.now ? String(wd.now).slice(0, 13) : '';
+                    let at = 0;
+                    for (let i = 0; i < hourly.time.length; i++) { if (!nowKey || String(hourly.time[i]).slice(0, 13) >= nowKey) { at = i; break; } }
+                    const slots = [];
+                    for (let i = 0; i < 6 && at + i * 3 < hourly.time.length; i++) {
+                        const k = at + i * 3;
+                        slots.push({ at: hourly.time[k], temp: hourly.temp[k], code: hourly.code[k], pop: hourly.pop[k], isDay: hourly.isDay[k] });
+                    }
+                    const sw = pW / Math.max(1, slots.length);
+                    slots.forEach((s, i) => {
+                        const cx = pX + sw * (i + 0.5);
+                        cv.text(String(s.at).slice(11, 16), cx, ty + 31, 11, G.withAlpha(WHITE, 0.55), { font: F_MED, align: 'center', literal: true });
+                        cv.image(iconId(WeatherLib.iconOf(s.code, s.isDay)), cx - 14, ty + 39, 28, 28);
+                        cv.text(Math.round(s.temp) + '°', cx, ty + 88, 18, WHITE, { font: F_BOLD, align: 'center', literal: true });
+                        if (s.pop !== null && s.pop > 0) cv.text('%' + Math.round(s.pop), cx, ty + 103, 9, G.withAlpha(ACCENT_WEATHER, 0.8), { font: F_MED, align: 'center', literal: true });
+                    });
+                    ty += 116;
+                    cv.fillRect(pX, ty, pW, 1, G.withAlpha(WHITE, 0.07));
+                }
+                cv.text(T('5 GÜNLÜK', '5-DAY'), pX, ty + 13, 9, G.withAlpha(WHITE, 0.35), { font: F_BOLD, spacing: 1.4, literal: true });
+                ty += 25;
+                const days = (wd.daily || []).slice(0, 5);
+                if (!days.length) {
+                    cv.text(T('Günlük tahmin yok', 'No daily forecast'), x + w / 2, ty + 60, 18, G.withAlpha(WHITE, 0.45), { font: F_BOLD, align: 'center', literal: true });
+                    return;
+                }
+                const bottom = y + h - 44, rowH = Math.max(30, Math.min(40, Math.floor((bottom - ty) / days.length)));
+                days.forEach((r, i) => {
+                    const ry = ty + i * rowH, cy = ry + rowH / 2;
+                    const label = i === 0 ? T('BUGÜN', 'TODAY') : i === 1 ? T('YARIN', 'TOMORROW') :
+                        (lang() === 'en' ? Clock.DAYS : Clock.DAYS_TR)[new Date(r.date + 'T12:00:00Z').getUTCDay()];
+                    cv.text(label || '', pX, cy + 4, 11, i < 2 ? WHITE : G.withAlpha(WHITE, 0.62), { font: F_BOLD, literal: true });
+                    cv.image(iconId(WeatherLib.iconOf(r.code, true)), pX + 104, cy - 12, 24, 24);
+                    cv.text(Math.round(r.high) + '°', pX + 150, cy + 5, 16, WHITE, { font: F_BOLD, literal: true });
+                    cv.text(Math.round(r.low) + '°', pX + 195, cy + 5, 14, G.withAlpha(WHITE, 0.42), { font: F_MED, literal: true });
+                    if (r.pop !== null && r.pop > 0) cv.text('%' + Math.round(r.pop), pX + pW, cy + 4, 10, G.withAlpha(ACCENT_WEATHER, 0.75), { font: F_MED, align: 'right', literal: true });
+                });
+                cv.text('OPEN-METEO', pX + pW, y + h - 18, 8, G.withAlpha(WHITE, 0.22), { font: F_MED, align: 'right', spacing: 1.2, literal: true });
+            }
+
             function drawWeather(cv, x, y, w, h, now) {
                 cardBase(cv, x, y, w, h, ACCENT_WEATHER);
                 const wd = weather.state(), right = weatherStatus(wd);
@@ -842,8 +944,8 @@ mgu.run({
             /* ---------- the three vertical card stacks ---------- */
             const pageSets = [
                 [drawNews, drawGithubSlides],
-                [drawMedia, drawLyricsPage],
-                [drawWeather, drawCalendarPage],
+                [drawMedia, drawPhotoPage, drawLyricsPage],
+                [drawWeather, drawCalendarPage, drawForecastPage],
             ];
             const STACK_ACCENTS = [ACCENT_NEWS, ACCENT_MEDIA, ACCENT_WEATHER];
             const stackState = [
@@ -1020,6 +1122,8 @@ mgu.run({
                 L.push(JSON.stringify(traffic.snapshot()));
                 L.push('', '== GitHub gallery');
                 L.push(JSON.stringify(slides.summary()));
+                L.push('', '== Photo of the day');
+                L.push(JSON.stringify(photo.summary()));
                 L.push('', '== news');
                 const ns = news.status(net.online());
                 L.push(JSON.stringify(ns));
@@ -1071,6 +1175,8 @@ mgu.run({
                     const gs = slides.summary();
                     rows.push(T('GitHub galerisi: ', 'GitHub gallery: ') + gs.status + T(', ', ', ') + gs.count + T(' görsel', ' images') +
                         (gs.source ? ' · ' + gs.source : '') + (gs.error ? ' · ' + gs.error : ''));
+                    const ph = photo.summary();
+                    rows.push(T('Günün fotoğrafı: ', 'Photo of the day: ') + ph.status + (ph.file ? ' · ' + ph.file : '') + (ph.error ? ' · ' + ph.error : ''));
                 }
                 const pages = Math.max(1, Math.ceil(rows.length / PER)), pg = vpage % pages;
                 rows.slice(pg * PER, pg * PER + PER).forEach((r, k) => cv.text(fit(cv, r, 19, A.w - 32), A.x + 16, A.y + 66 + k * 24, 19, k % 2 ? t.dim : t.text, { literal: true }));
@@ -1107,6 +1213,8 @@ mgu.run({
             traffic.start();
             slides.start(settings.get('slides_github'));
             uploadSlides();
+            photo.start();
+            uploadPhoto();
 
             // BMW's volume signal, logged only (kept from Car Lyrics' probe)
             (async () => {
@@ -1128,7 +1236,7 @@ mgu.run({
                 idle = true;
                 np.pause(); cur = null; clk = null;
                 news.stop(); weather.stop(); match.stop();
-                traffic.stop(); slides.stop();
+                traffic.stop(); slides.stop(); photo.stop();
                 if (artwork.cache) artwork.cache.clear();
                 if (lyrics.cache) lyrics.cache.clear();
                 if (typeof global.gc === 'function') { try { global.gc(); } catch (e) { /* */ } }
@@ -1143,7 +1251,7 @@ mgu.run({
                     idle = false;
                     np.start().then(() => log.info('awake: subscribed again'), (e) => log.error('nowplaying restart: ' + (e && e.message)));
                     news.start(); weather.start(); match.start();
-                    traffic.start(); slides.start(settings.get('slides_github')); uploadSlides();
+                    traffic.start(); slides.start(settings.get('slides_github')); uploadSlides(); photo.start(); uploadPhoto();
                 }
             }));
             if (ui.isVisible && !ui.isVisible('MAIN')) idleTimer = setTimeout(goIdle, IDLE_MS);

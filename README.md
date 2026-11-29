@@ -7,7 +7,7 @@ middle, and the weather and clock side by side on the right. Three columns, each
 cards, Google Home style, for an iDrive 7 (MGU) head unit.
 
 The app installs through [mgu-store](https://github.com/robertnisipeanu/mgu-store) and is built from
-source on the head unit. Version `0.27.1`; package id `aref_carlyrics`, display name **BMW HUBS**.
+source on the head unit. Version `0.28.0`; package id `aref_carlyrics`, display name **BMW HUBS**.
 
 ## The three columns
 
@@ -55,16 +55,18 @@ rendered on a PC from the app's own drawing code (`tools/screens.js`), not photo
 
 ## Card stacks
 
-Each column is its own vertical stack. Swipe a card up to reveal the next one, down to go back; the two
-dots at the bottom show where in the stack you are. The transition is animated.
+Each column is its own vertical stack. Swipe a card up to reveal the next one, down to go back; the dots
+at the bottom show where in the stack you are. The transition is animated.
 
-| Column | First card | Second card |
-|---|---|---|
-| Left | News | GitHub image gallery |
-| Middle | Now Playing | Full lyrics |
-| Right | Weather, clock, match and traffic light | Calendar |
+| Column | Cards |
+|---|---|
+| Left | News → GitHub image gallery |
+| Middle | Now Playing → Photo of the day → Full lyrics |
+| Right | Weather, clock, match and traffic light → Calendar → Forecast |
 
 ![The second card in each column](docs/screenshots/aref_carlyrics/hub-page2.png)
+
+![The third card in the middle and right columns](docs/screenshots/aref_carlyrics/hub-page3.png)
 
 ### GitHub gallery
 
@@ -81,13 +83,30 @@ button opens the same text entry when the gallery is empty.
 
 ![No GitHub address yet](docs/screenshots/aref_carlyrics/hub-github-empty.png)
 
+### Photo of the day
+
+The middle column's second card shows **Wikimedia Commons' Picture of the Day**: the picture, its caption
+and the source. It is fetched once and cached as pixels; without internet the last picture stays. The card
+is followed by the full lyrics on the third swipe.
+
+![Photo of the day](docs/screenshots/aref_carlyrics/hub-page2.png)
+
+### Forecast
+
+The weather column's third card has the next hours (every third hour) and a five-day forecast: condition,
+high/low and chance of rain. It uses the same Open-Meteo answer as the weather card, so it needs no extra
+service.
+
+![Hourly and five-day forecast](docs/screenshots/aref_carlyrics/hub-page3.png)
+
+
 ![BMW HUBS in English](docs/screenshots/aref_carlyrics/hub-en.png)
 
 ![The standard cover and loading ring while the artwork lookup runs](docs/screenshots/aref_carlyrics/hub-loading.png)
 
 ## Offline
 
-All five network-backed pieces of data keep what they last received:
+All six network-backed pieces of data keep what they last received:
 
 | Data | Cache |
 |---|---|
@@ -96,6 +115,7 @@ All five network-backed pieces of data keep what they last received:
 | Lyrics | `lyrics/<song>.json` - LRCLIB answers |
 | Covers | `covers/` - downloaded artwork; the car's own `COVER_FILE` is used first |
 | GitHub pictures | `github/<hash>/` - pictures cropped to the card, with their names and fetch time |
+| Photo of the day | `dayphoto/` - the Commons picture and its caption |
 
 A failed refresh never clears a cache. The cards mark old data as **CACHED** or **OFFLINE** instead of
 hiding it.
@@ -161,6 +181,7 @@ apps/aref_carlyrics/     the app
   weather/weather.js     Open-Meteo and cache
   weather/icons.js       weather glyphs
   github/gitslides.js    the GitHub folder, downloads and cache
+  photo/dayphoto.js      Wikimedia Commons picture of the day and cache
   github/speller.js      the iDrive's own text entry for the folder
   traffic/trafficlight.js  the experimental front-camera traffic light
   score/galatasaray.js   Galatasaray fixtures, live score and crests
@@ -206,7 +227,7 @@ writes a value, codes anything or controls the car. It draws only on the centre 
 
 It has no account, no cloud and no analytics. Data stays in the app's data folder on the head unit. The
 only network requests are the RSS feeds, Open-Meteo, ESPN's fixtures/scores for Galatasaray, LRCLIB,
-iTunes, Deezer, MusicBrainz / Cover Art Archive and GitHub's public contents API, and only the song title,
+iTunes, Deezer, MusicBrainz / Cover Art Archive, GitHub's public contents API and the Wikimedia Commons feed, and only the song title,
 artist, album, the fixed weather coordinates, the fixed Galatasaray team id and match ids, or the public
 GitHub folder you entered are sent. No GitHub token is used or stored.
 
