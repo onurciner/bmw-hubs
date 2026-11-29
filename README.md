@@ -7,7 +7,7 @@ middle, and the weather and clock side by side on the right. Three columns, each
 cards, Google Home style, for an iDrive 7 (MGU) head unit.
 
 The app installs through [mgu-store](https://github.com/robertnisipeanu/mgu-store) and is built from
-source on the head unit. Version `0.25.2`; package id `aref_carlyrics`, display name **BMW HUBS**.
+source on the head unit. Version `0.25.3`; package id `aref_carlyrics`, display name **BMW HUBS**.
 
 ## The three columns
 

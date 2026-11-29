@@ -388,7 +388,7 @@ class Artwork {
         this.mbAt = Date.now();
         const query = 'recording:"' + lucene(LyricsLib.baseTitle(track.title)) + '" AND artist:"' + lucene(track.artist) + '"';
         const r = await this.request('GET', 'musicbrainz.org', '/ws/2/recording?query=' + encodeURIComponent(query) + '&fmt=json&limit=5',
-            { 'User-Agent': 'BMW-HUBS/0.25.2 (iDrive 7 head-unit app)', Accept: 'application/json' });
+            { 'User-Agent': 'BMW-HUBS/0.25.3 (iDrive 7 head-unit app)', Accept: 'application/json' });
         if (r.status !== 200) throw new Error('search HTTP ' + r.status);
         const rec = musicbrainzPick((JSON.parse(r.body.toString('utf8')) || {}).recordings, track);
         if (!rec || !rec.releases || !rec.releases.length) return '';

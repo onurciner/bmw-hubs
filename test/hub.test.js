@@ -311,6 +311,29 @@ test('github slides: raw pictures fall back to the GitHub contents API', async (
     assert.strictEqual(state.items.length, 1);
 });
 
+test('github slides: a full app quota keeps the pictures in memory', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hubs-github-quota-'));
+    const request = (method, host, p) => {
+        if (host === 'api.github.com') return Promise.resolve({ status: 200, body: Buffer.from(JSON.stringify([
+            { type: 'file', name: 'a.jpg', sha: 'quota-a', size: 100, download_url: 'https://raw.githubusercontent.com/o/r/main/a.jpg' },
+        ])) });
+        return Promise.resolve({ status: 200, body: Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 0, 0, 0, 1]) });
+    };
+    const decode = () => ({ w: 2, h: 2, data: Buffer.alloc(16, 128) });
+    const realWrite = fs.writeFileSync;
+    fs.writeFileSync = () => { const e = new Error('disk quota exceeded'); e.code = 'EDQUOT'; e.errno = -122; throw e; };
+    const slides = new Github.GithubSlides({ request, dataDir: dir, decode, log: { info() {}, warn() {} } });
+    try {
+        slides.start('o/r/tree/main/pics');
+        for (let i = 0; i < 100 && slides.state().status !== 'ready' && slides.state().status !== 'error'; i++) await wait(10);
+        const st = slides.state();
+        slides.stop();
+        assert.strictEqual(st.status, 'ready');
+        assert.strictEqual(st.items.length, 1);
+        assert.strictEqual(st.items[0].file, null);
+    } finally { fs.writeFileSync = realWrite; slides.stop(); }
+});
+
 (async () => {
     for (const [name, fn] of tests) {
         try { await fn(); console.log('ok', name); } catch (e) { console.log('FAIL', name, '\n', e.stack); process.exitCode = 1; }

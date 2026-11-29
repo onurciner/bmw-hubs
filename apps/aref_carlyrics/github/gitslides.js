@@ -22,7 +22,7 @@ const MAX_SLIDES = 8;
 const SYNC_MS = 10 * 60 * 1000;          // refresh a cached folder at most this often
 const IMAGE_MAX = 10 * 1024 * 1024;      // bytes one picture may be
 const API_MAX = 4 * 1024 * 1024;
-const UA = 'BMW-HUBS/0.25.2 (iDrive 7 head-unit app)';
+const UA = 'BMW-HUBS/0.25.3 (iDrive 7 head-unit app)';
 
 function normalize(input) {
     let s = String(input === undefined || input === null ? '' : input).trim();
@@ -93,6 +93,23 @@ function extOf(name) {
 function isImage(buf) {
     return !!buf && buf.length > 8 && ((buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) ||
         (buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47));
+}
+
+/** EDQUOT (disk quota exceeded) on the car is Node's -122; ENOSPC is no space. */
+function isQuota(e) {
+    return !!e && (e.code === 'EDQUOT' || e.code === 'ENOSPC' || e.errno === -122 ||
+        /quota|no space|unknown system error -122/i.test(String(e.message || '')));
+}
+
+function rmrf(p) {
+    let st;
+    try { st = fs.statSync(p); } catch (e) { return; }
+    if (st.isDirectory()) {
+        try { fs.readdirSync(p).forEach((n) => rmrf(path.join(p, n))); } catch (e) { /* as far as possible */ }
+        try { fs.rmdirSync(p); } catch (e) { /* as far as possible */ }
+    } else {
+        try { fs.unlinkSync(p); } catch (e) { /* as far as possible */ }
+    }
 }
 
 class GithubSlides {
@@ -244,12 +261,9 @@ class GithubSlides {
                     const im = self.decode(buf, ext);
                     if (!im || !im.w || !im.h || !im.data) throw new Error('cannot decode ' + it.name);
                     const px = coverResize(im.data, im.w, im.h, SLIDE_W, SLIDE_H);
-                    mkdirp(cacheDir);
-                    const out = path.join(cacheDir, it.file);
-                    fs.writeFileSync(out + '.tmp', px);
-                    fs.renameSync(out + '.tmp', out);
                     it.data = px;
-                    keep[it.file] = true;
+                    if (self._writeSlide(it.file, px)) keep[it.file] = true;
+                    else it.file = null;             // in memory only; the next start fetches it again
                     self.log.info('github slides: ' + it.name + ' ' + im.w + 'x' + im.h + ' -> ' + SLIDE_W + 'x' + SLIDE_H);
                 }).catch((e) => {
                     self.log.warn('github slides: ' + it.name + ': ' + (e && e.message || e));
@@ -310,13 +324,51 @@ class GithubSlides {
         });
     }
 
+    /** Make room when the app's data quota is full: other sources' galleries and decoded covers
+     *  are caches and can be rebuilt. Called only after a write failed with EDQUOT/ENOSPC. */
+    _freeSpace() {
+        try {
+            const root = path.join(this.dataDir, 'github');
+            fs.readdirSync(root).forEach((n) => {
+                const d = path.join(root, n);
+                if (path.resolve(d) !== path.resolve(this.cacheDir)) rmrf(d);
+            });
+        } catch (e) { /* no old galleries */ }
+        try {
+            const covers = path.join(this.dataDir, 'covers');
+            fs.readdirSync(covers).filter((n) => /\.rgba$/.test(n)).forEach((n) => {
+                try { fs.unlinkSync(path.join(covers, n)); } catch (e) { /* next */ }
+            });
+        } catch (e) { /* no decoded cover cache */ }
+        this.log.info('github slides: freed the cache after a disk-quota error');
+    }
+
+    _writeSlide(file, px) {
+        const write = () => {
+            mkdirp(this.cacheDir);
+            const out = path.join(this.cacheDir, file);
+            fs.writeFileSync(out + '.tmp', px);
+            fs.renameSync(out + '.tmp', out);
+        };
+        try { write(); return true; } catch (e) {
+            if (!isQuota(e)) throw e;
+            this.log.warn('github slides: cache write: ' + (e.message || e) + ' - freeing space');
+            this._freeSpace();
+            try { write(); return true; } catch (e2) {
+                if (!isQuota(e2)) throw e2;
+                this.log.warn('github slides: still no cache space; the picture stays in memory');
+                return false;
+            }
+        }
+    }
+
     _saveIndex(items) {
         if (!this.cacheDir) return;
         try {
             mkdirp(this.cacheDir);
             const idx = {
                 v: 1, source: this.source, fetchedAt: this.fetchedAt,
-                items: items.map((it) => ({ name: it.name, sha: it.sha, file: it.file, w: it.w, h: it.h })),
+                items: items.filter((it) => it.file).map((it) => ({ name: it.name, sha: it.sha, file: it.file, w: it.w, h: it.h })),
             };
             const f = path.join(this.cacheDir, 'index.json');
             fs.writeFileSync(f + '.tmp', JSON.stringify(idx));
