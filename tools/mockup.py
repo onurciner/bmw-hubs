@@ -36,10 +36,8 @@ def main():
     d = ImageDraw.Draw(screen, 'RGBA')
     d.rectangle([0, 0, 1919, 719], outline=(255, 255, 255, 18), width=1)
     d.line([0, 79, 1920, 79], fill=(255, 255, 255, 20), width=1)
-    d.line([84, 80, 84, 720], fill=(255, 255, 255, 14), width=1)
     d.text((116, 40), 'BMW HUBS', font=font(21), fill=(245, 247, 250, 235))
     d.text((1870, 40), 'Roiteam', font=font(13), fill=(154, 163, 178, 210), anchor='ra')
-    d.text((35, 360), '‹', font=font(54), fill=(245, 247, 250, 150))
     screen.convert('RGB').save(DST, quality=94)
     print('wrote', DST)
 

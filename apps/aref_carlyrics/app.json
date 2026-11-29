@@ -2,7 +2,7 @@
   "id": "aref_carlyrics",
   "title": "BMW HUBS",
   "description": "Turkish or English news, weather, the next Galatasaray match and everything the car plays in one screen: three columns, each a vertical stack of cards - left the latest politics, technology and sport headlines plus a GitHub image slideshow, in the middle the song with its cover, synced lyrics, progress and a photo of the day, right the weather, clock, match scoreboard, a five-day forecast and an experimental traffic-light indicator from the car's front-camera recognition. Swipe a card up or down to move through each column, or hold it and drag it within a column or onto another column. News, weather, the GitHub pictures and the photo of the day are cached for offline driving. Read-only toward the car. Needs internet through the Store uplink for fresh news, weather, lyrics, artwork, GitHub images and the Wikimedia Commons photo.",
-  "version": "0.31.1",
+  "version": "0.31.2",
   "vendor": "aref",
   "loggingId": "OAR1",
   "internet": true,

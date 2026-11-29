@@ -46,7 +46,7 @@ const { spell } = require('./speller');
 const decodeJpeg = require('./jpeg_decoder');
 const Png = require('./kit/png');
 
-const VERSION = '0.31.1';
+const VERSION = '0.31.2';
 const HOMEPAGE = 'https://github.com/arefahmad/idrive7-apps';
 const W = 1600, H = 520;
 const IFACES = [
@@ -1206,7 +1206,16 @@ mgu.run({
                     if (ownNow && ctx.display && ctx.display._hmiBar) { ctx.display.hmiBarHidden = null; try { ctx.display._hmiBar(); } catch (e) { /* older kit */ } }
                     else if (!ownNow) { /* HMI frame: no app bar */ }
                 }
-                const SIDE = A0.own ? 0 : 72, A = Object.assign({}, A0, { x: A0.x + SIDE, w: A0.w - SIDE });
+                const backHidden = settings.get('hide_back_arrow') !== false;
+                const SIDE = A0.own || backHidden ? 0 : 72;
+                const A = Object.assign({}, A0, { x: A0.x + SIDE, w: A0.w - SIDE });
+                // With BMW's back arrow hidden its 84 px column is empty: start the cards at that edge
+                // instead of leaving the page's touch margin there too. The column stays the HMI's black.
+                if (A0.own && backHidden && cv.place && cv.place.scale) {
+                    const edge = (FS.TOUCH_LEFT - cv.place.ox) / cv.place.scale;
+                    const left = Math.max(FS.PAGE.x0, edge) - CARD_M;
+                    if (left < A.x) { A.x = left; A.w = A0.right - left; }
+                }
                 if (cv.chrome) G.frame(cv, ctx.theme(), headerTabs(), 0, []);
                 if (!cur) follow();
                 const P = cur ? nameColours(cur.title + cur.artist) : nameColours('BMW HUBS');
