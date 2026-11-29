@@ -44,7 +44,7 @@ const { spell } = require('./speller');
 const decodeJpeg = require('./jpeg_decoder');
 const Png = require('./kit/png');
 
-const VERSION = '0.21.1';
+const VERSION = '0.22.0';
 const HOMEPAGE = 'https://github.com/arefahmad/idrive7-apps';
 const W = 1600, H = 520;
 const IFACES = [
@@ -153,6 +153,15 @@ mgu.run({
         try {
             const net = http.client(ctx.dataDir);
             const request = (m, h, p, hd, b, max) => net.request(m, h, p, hd, b, max);
+            /** The safe page area. With BMW's top strip shown, the kit centres the page and leaves its
+             *  38 px tab row above the content; start there just under the strip instead of below a gap. */
+            function workArea(cv) {
+                const a = FS.area(cv), pl = cv.place;
+                const hh = ctx.display && typeof ctx.display.headH === 'function' ? ctx.display.headH() : 0;
+                if (!a.own || !pl || !pl.scale || !hh) return a;
+                const top = Math.max(0, Math.ceil((hh - pl.oy) / pl.scale) + 2);
+                return top < a.y ? Object.assign({}, a, { y: top, h: a.bottom - top }) : a;
+            }
             const lyrics = new LyricsLib.Lyrics(request, log, 'BMW-HUBS/' + VERSION + ' (iDrive 7 head-unit app; ' + HOMEPAGE + ')', path.join(ctx.dataDir, 'lyrics'));
             const artwork = new ART.Artwork(request, log, undefined, { dir: path.join(ctx.dataDir, 'covers') });
             const translator = new TR.Translator((m, h, p, hd, b) => net.request(m, h, p, hd, b), log, ctx.dataDir, path.join(ctx.dataDir, 'lyrics'), LyricsLib.Lyrics.diskKey);
@@ -891,7 +900,7 @@ mgu.run({
                 const quick = t < busyUntil || fadingIn || (toast && t < toast.until + 50 && (t - toast.at < 300 || toast.until - t < 350));
                 if (!quick && t - lastDrawAt < SLOW_MS - 4) return;
                 lastDrawAt = t;
-                const cv = ctx.canvas(W, H), A0 = FS.area(cv), fullH = H + (cv.extra || 0);
+                const cv = ctx.canvas(W, H), A0 = workArea(cv), fullH = H + (cv.extra || 0);
                 if (!!A0.own !== ownNow) {
                     ownNow = !!A0.own;
                     if (ownNow && ctx.display && ctx.display._hmiBar) { ctx.display.hmiBarHidden = null; try { ctx.display._hmiBar(); } catch (e) { /* older kit */ } }
@@ -1018,7 +1027,7 @@ mgu.run({
 
             const RANK = /metadata|item|title|artist|album|state|time|track|song/i;
             async function drawProbe() {
-                const t = ctx.theme(), cv = ctx.canvas(W, H).clear(t.bg), A = FS.area(cv), PGS = PAGES[lang()];
+                const t = ctx.theme(), cv = ctx.canvas(W, H).clear(t.bg), A = workArea(cv), PGS = PAGES[lang()];
                 G.frame(cv, t, cv.chrome ? [T('Merkez', 'Hub'), T('Prob', 'Probe')] : ['BMW HUBS: probe'], cv.chrome ? 1 : 0, []);
                 const PER = Math.max(8, Math.floor((A.h - 120) / 24));
                 cv.text(PGS[page] + '  (' + (page + 1) + '/' + PGS.length + ')', A.x + 16, A.y + 30, 26, t.text, { font: 'bold', literal: true });

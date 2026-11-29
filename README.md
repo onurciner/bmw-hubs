@@ -7,7 +7,7 @@ middle, and the weather and clock side by side on the right. Three columns, each
 cards, Google Home style, for an iDrive 7 (MGU) head unit.
 
 The app installs through [mgu-store](https://github.com/robertnisipeanu/mgu-store) and is built from
-source on the head unit. Version `0.21.1`; package id `aref_carlyrics`, display name **BMW HUBS**.
+source on the head unit. Version `0.22.0`; package id `aref_carlyrics`, display name **BMW HUBS**.
 
 ## The three columns
 
@@ -130,7 +130,7 @@ what the app installs.
 - **Media** - lyrics size, translation and timing offset.
 - **Weather & clock** - weather city (Ankara, Istanbul, Izmir, Bursa, Antalya, London, Berlin, New York)
   and clock offset. Default **UTC+3**; `Auto (weather city)` follows the weather answer's UTC offset.
-- **Screen** - hide BMW's top bar and back arrow.
+- **Screen** - BMW's top bar is shown by default; this page hides it (and the `<` back tab) if wanted.
 - **GitHub images** - tap the row to open BMW's text entry and type the public folder as
   `owner/repo/tree/branch/folder`; `github.com/` is added automatically.
 - **More** - show the Probe tab.
