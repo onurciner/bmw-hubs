@@ -161,7 +161,7 @@ class Weather {
             '&daily=temperature_2m_max,temperature_2m_min' +
             '&timezone=auto&forecast_days=1';
         this.request('GET', 'api.open-meteo.com', query, {
-            'User-Agent': 'BMW-HUBS/0.26.0', 'Accept': 'application/json',
+            'User-Agent': 'BMW-HUBS/0.27.0', 'Accept': 'application/json',
         }).then((r) => {
             if (r.status !== 200) throw new Error('HTTP ' + r.status);
             const j = JSON.parse(r.body.toString('utf8'));

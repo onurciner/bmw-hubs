@@ -44,7 +44,7 @@ const { spell } = require('./speller');
 const decodeJpeg = require('./jpeg_decoder');
 const Png = require('./kit/png');
 
-const VERSION = '0.26.0';
+const VERSION = '0.27.0';
 const HOMEPAGE = 'https://github.com/arefahmad/idrive7-apps';
 const W = 1600, H = 520;
 const IFACES = [
@@ -67,9 +67,10 @@ const SNAP_MS = 1500;
 const HOLD_MS = 4000;
 const IDLE_MS = 60000;
 const REPORT_MS = 60000;
-const CARD_R = 26, CARD_GAP = 14, PAD = 22;
+const CARD_R = 26, CARD_GAP = 20, PAD = 22;
+const CARD_M = 20;                 // equal margin around the card block
 const LINE_HEIGHT = 1.5;          // line-height for the card's text blocks
-const V_GAP = 16, STACK_ANIM = 280; // vertical card stack gap and transition time
+const V_GAP = 20, STACK_ANIM = 280; // vertical card stack gap and transition time
 const SLIDE_MS = 7000, SLIDE_FADE_MS = 650; // GitHub gallery: one picture, then the next
 const SLIDE_IDS = [200, 201, 202, 203, 204, 205, 206, 207];
 const ACCENT_NEWS = '#ff8a65', ACCENT_WEATHER = '#5ec8ff', ACCENT_MEDIA = '#c9a7ff', ACCENT_GALLERY = '#78d7b0';
@@ -930,11 +931,12 @@ mgu.run({
                 coverLeftColumn(cv, fullH);
                 // cards
                 // three equal columns; each column is its own vertical stack of cards
-                const gap = CARD_GAP, cardW = (A.w - gap * 2) / 3;
-                const cy = A.y, ch = A.h;
-                drawStack(cv, 0, A.x, cy, cardW, ch, now);
-                drawStack(cv, 1, A.x + cardW + gap, cy, cardW, ch, now);
-                drawStack(cv, 2, A.x + (cardW + gap) * 2, cy, cardW, ch, now);
+                const gap = CARD_GAP, m = A.own ? CARD_M : 12;
+                const cardW = (A.w - m * 2 - gap * 2) / 3;
+                const cy = A.y + m, ch = A.h - m * 2;
+                drawStack(cv, 0, A.x + m, cy, cardW, ch, now);
+                drawStack(cv, 1, A.x + m + cardW + gap, cy, cardW, ch, now);
+                drawStack(cv, 2, A.x + m + (cardW + gap) * 2, cy, cardW, ch, now);
                 if (toast && Date.now() < toast.until) {
                     const tb = cv.fade(), tn = Date.now();
                     cv.fade(tb * Math.min(easeOut((tn - toast.at) / 250), easeOut((toast.until - tn) / 300)));
