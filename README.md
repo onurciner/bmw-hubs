@@ -7,7 +7,7 @@ middle, and the weather and clock side by side on the right. Three columns, each
 cards, Google Home style, for an iDrive 7 (MGU) head unit.
 
 The app installs through [mgu-store](https://github.com/robertnisipeanu/mgu-store) and is built from
-source on the head unit. Version `0.25.3`; package id `aref_carlyrics`, display name **BMW HUBS**.
+source on the head unit. Version `0.26.0`; package id `aref_carlyrics`, display name **BMW HUBS**.
 
 ## The three columns
 
@@ -25,7 +25,7 @@ The song, artist and album come from BMW's own media interfaces. The car's own a
 tried first and is cached on disk; when the car has no artwork, the app asks Apple's iTunes Search API,
 Deezer's public search and MusicBrainz / Cover Art Archive, in that order.
 
-The app background stays a fixed dark gradient. The cover is blurred behind the whole media card and
+The app background is solid black. The cover is blurred behind the whole media card and
 sharp in the corner, so the card follows the artwork while the page does not. While the cover lookup runs,
 a standard BMW HUBS cover sits in the corner with a small loading ring; when no artwork is found, the
 same standard cover stays there. Synced lyrics from [LRCLIB](https://lrclib.net) glide under the title, with

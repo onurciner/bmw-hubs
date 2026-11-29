@@ -4,7 +4,7 @@ One screen for the car: the news and a GitHub photo gallery on the left, the son
 and the weather and clock side by side on the right. Three columns, each a vertical stack of cards, Google Home style, built for an
 iDrive 7 head unit.
 
-Version 0.25.3 · iDrive 7 · package `aref_carlyrics`
+Version 0.26.0 · iDrive 7 · package `aref_carlyrics`
 
 ## What it shows
 
@@ -13,7 +13,7 @@ Version 0.25.3 · iDrive 7 · package `aref_carlyrics`
   card changes every 30 seconds, shows four sub-headlines under the main story, and keeps the cached
   headlines when the car is offline. Swipe it up for a slideshow of pictures from a public GitHub folder.
 - **Now playing** - the song, artist and album from BMW's own media interfaces, with the car's own cover
-  first and the online cover services behind it. The app background stays a fixed dark gradient; the
+  first and the online cover services behind it. The app background is solid black; the
   cover is blurred behind the media card and sharp in the corner, so only that card follows the artwork.
   While the lookup runs, a standard BMW HUBS cover sits there with a loading ring; if no artwork is
   found, the standard cover stays. Synced lyrics from LRCLIB glide line by line under the

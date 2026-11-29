@@ -44,7 +44,7 @@ const { spell } = require('./speller');
 const decodeJpeg = require('./jpeg_decoder');
 const Png = require('./kit/png');
 
-const VERSION = '0.25.3';
+const VERSION = '0.26.0';
 const HOMEPAGE = 'https://github.com/arefahmad/idrive7-apps';
 const W = 1600, H = 520;
 const IFACES = [
@@ -350,21 +350,19 @@ mgu.run({
             }));
 
             function pageBackdrop(cv, fullH) {
-                // fixed app background: no song colours, no cover wash; only the media card follows the cover
-                cv.gradientRect(0, -160, W, fullH + 320, [[0, '#080b12'], [0.52, '#0d1320'], [1, '#05070a']]);
-                for (let r = 440; r > 30; r -= 18) cv.circle(230, 80, r, G.withAlpha('#6a4cff', 0.010));
-                for (let r = 380; r > 30; r -= 18) cv.circle(1390, fullH - 30, r, G.withAlpha('#2f7fd8', 0.008));
-                cv.gradientRect(0, -160, W, 190, [[0, '#000000aa'], [1, '#00000000']]);
-                cv.gradientRect(0, fullH - 120, W, 280, [[0, '#00000000'], [1, '#000000bb']]);
+                // solid black behind everything: the cards, the BMW header and the home/back column
+                // share one background, so no strip of the page shows beside the column
+                cv.fillRect(0, -160, W, fullH + 320, '#000000');
             }
 
-            /** The app page is 12 px wider than the visible page on the left; keep that margin out of
-             *  BMW's black home/back column instead of letting the background show through it. */
+            /** The page plus BMW's home/back column are one black surface; only the HMI's own home
+             *  and back icons are drawn over it. */
             function coverLeftColumn(cv, fullH) {
                 const pl = cv.place;
                 if (!pl || !pl.scale) return;
                 const end = (FS.TOUCH_LEFT - pl.ox) / pl.scale;
-                if (end > 0) cv.fillRect(0, -160, Math.ceil(end) + 1, fullH + 320, '#000000');
+                const start = -pl.ox / pl.scale;
+                if (end > 0) cv.fillRect(start - 1, -160, end - start + 2, fullH + 320, '#000000');
             }
 
             function cardBorder(cv, x, y, w, h, accent) {

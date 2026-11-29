@@ -22,7 +22,7 @@ const MAX_SLIDES = 8;
 const SYNC_MS = 10 * 60 * 1000;          // refresh a cached folder at most this often
 const IMAGE_MAX = 10 * 1024 * 1024;      // bytes one picture may be
 const API_MAX = 4 * 1024 * 1024;
-const UA = 'BMW-HUBS/0.25.3 (iDrive 7 head-unit app)';
+const UA = 'BMW-HUBS/0.26.0 (iDrive 7 head-unit app)';
 
 function normalize(input) {
     let s = String(input === undefined || input === null ? '' : input).trim();
