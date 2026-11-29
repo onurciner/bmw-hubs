@@ -7,7 +7,7 @@ middle, and the weather and clock side by side on the right. Three columns, each
 cards, Google Home style, for an iDrive 7 (MGU) head unit.
 
 The app installs through [mgu-store](https://github.com/robertnisipeanu/mgu-store) and is built from
-source on the head unit. Version `0.24.1`; package id `aref_carlyrics`, display name **BMW HUBS**.
+source on the head unit. Version `0.25.0`; package id `aref_carlyrics`, display name **BMW HUBS**.
 
 ## The three columns
 
@@ -125,21 +125,19 @@ what the app installs.
 ## Settings
 
 - **Language / Dil** - **Turkce** (default) or **English**. The whole page and the news source language
-  change immediately; the choice is saved on the car. Open Settings from the **Settings** tab in the app
-  header (the sliders button in the **Now Playing** card is the fallback when the header is hidden).
+  change immediately; the choice is saved on the car. Open Settings from the sliders button in the **Weather** card's top-right corner.
 - **Media** - lyrics size, translation and timing offset.
 - **Weather & clock** - weather city (Ankara, Istanbul, Izmir, Bursa, Antalya, London, Berlin, New York)
   and clock offset. Default **UTC+3**; `Auto (weather city)` follows the weather answer's UTC offset.
-- **Screen** - **White** (default) or **Dark** page background; BMW's top bar is shown by default, and this page hides it (and the `<` back tab) if wanted.
+- **Screen** - BMW's top bar is shown by default; this page hides it (and the `<` back tab) if wanted.
 - **GitHub images** - tap the row to open BMW's text entry and type the public folder as
   `owner/repo/tree/branch/folder`; `github.com/` is added automatically.
 - **More** - show the Probe tab.
 
 ![Settings > Language / Dil](docs/screenshots/aref_carlyrics/settings-language.png)
 
-The Settings preview above is a design mockup. The real Settings list is BMW's HMI screen; with the app
-header shown, it opens from the **Settings** tab there. The sliders button in the Now Playing card remains
-when the top bar is hidden.
+The Settings preview above is a design mockup. The real Settings list is BMW's HMI screen; it opens from
+the sliders button in the Weather card's top-right corner.
 
 ## Probe
 

@@ -44,7 +44,7 @@ const { spell } = require('./speller');
 const decodeJpeg = require('./jpeg_decoder');
 const Png = require('./kit/png');
 
-const VERSION = '0.24.1';
+const VERSION = '0.25.0';
 const HOMEPAGE = 'https://github.com/arefahmad/idrive7-apps';
 const W = 1600, H = 520;
 const IFACES = [
@@ -242,8 +242,6 @@ mgu.run({
                 : lyrics.get({ title: cur.title, artist: cur.artist, album: cur.album, duration: cur.duration }));
             const offset = () => Number(settings.get('offset')) || 0;
             const position = (now) => (clk ? clockAt(now || Date.now()) : (now || Date.now()) - startAt) + offset();
-            const sync = () => { startAt = Date.now(); say(T('Senkronize edildi: şarkı şimdi başlıyor', 'Synced: the song starts now')); };
-            ui.onClick('BTN_SYNC', guard('sync', sync));
 
             /* artwork: uploaded to the renderer once per song */
             let lastArt = null;
@@ -326,23 +324,19 @@ mgu.run({
             }
 
             /* ---------- the page ---------- */
-            // the HMI's own bar is used only where the renderer can't run the page; Settings stays on it
-            FS.setup(ctx, { hide: ['BTN_SYNC', 'BTN_PROBE', 'BTN_PAGE', 'BTN_MORE', 'BTN_SAVE'] });
             function openSettings() {
                 try {
                     // the kit refreshes the HMI rows, then opens its Settings state
                     if (typeof ctx.openSettings === 'function') { ctx.openSettings(); return; }
-                    const b = ui.rhmi && ui.rhmi.getByName('BTN_SETTINGS');
-                    if (b && b.emit) b.emit('action', {});
+                    if (ui.open) ui.open('SETTINGS');
                 } catch (e) { log.warn('settings: ' + (e && e.message || e)); }
             }
             let probe = false;
             let page = 0, vpage = 0;
-            /** Header tabs: the hub, Probe when enabled/shown, and Settings last. */
+            /** Header tabs: the hub and Probe when it is enabled or open. Settings is on the weather card. */
             function headerTabs() {
-                const tabs = [T('Merkez', 'Hub')];
-                if (settings.get('probe_tab') || probe) tabs.push(T('Prob', 'Probe'));
-                tabs.push(T('Ayarlar', 'Settings'));
+                const tabs = [];
+                if (settings.get('probe_tab') || probe) tabs.push(T('Merkez', 'Hub'), T('Prob', 'Probe'));
                 return tabs;
             }
             const PAGES = {
@@ -350,27 +344,18 @@ mgu.run({
                 en: ['Values the car sends', 'Media interfaces in the catalog', 'Subscriptions'],
             };
             if (ctx.onTab) ctx.onTab(guard('tab', (i) => {
-                const tabs = headerTabs();
-                if (i === tabs.length - 1) { openSettings(); return; }
+                if (headerTabs().length < 2) return;
                 probe = i === 1;
-                page = 0; vpage = 0; showButtons();
+                page = 0; vpage = 0;
             }));
 
             function pageBackdrop(cv, fullH) {
                 // fixed app background: no song colours, no cover wash; only the media card follows the cover
-                if (settings.get('background') === 'white') {
-                    cv.gradientRect(0, -160, W, fullH + 320, [[0, '#fbfcfe'], [0.52, '#f3f6fa'], [1, '#e8edf4']]);
-                    for (let r = 440; r > 30; r -= 18) cv.circle(230, 80, r, G.withAlpha('#6a4cff', 0.018));
-                    for (let r = 380; r > 30; r -= 18) cv.circle(1390, fullH - 30, r, G.withAlpha('#2f7fd8', 0.014));
-                    cv.gradientRect(0, -160, W, 190, [[0, '#ffffffcc'], [1, '#ffffff00']]);
-                    cv.gradientRect(0, fullH - 120, W, 280, [[0, '#ffffff00'], [1, '#dfe6efaa']]);
-                } else {
-                    cv.gradientRect(0, -160, W, fullH + 320, [[0, '#080b12'], [0.52, '#0d1320'], [1, '#05070a']]);
-                    for (let r = 440; r > 30; r -= 18) cv.circle(230, 80, r, G.withAlpha('#6a4cff', 0.010));
-                    for (let r = 380; r > 30; r -= 18) cv.circle(1390, fullH - 30, r, G.withAlpha('#2f7fd8', 0.008));
-                    cv.gradientRect(0, -160, W, 190, [[0, '#000000aa'], [1, '#00000000']]);
-                    cv.gradientRect(0, fullH - 120, W, 280, [[0, '#00000000'], [1, '#000000bb']]);
-                }
+                cv.gradientRect(0, -160, W, fullH + 320, [[0, '#080b12'], [0.52, '#0d1320'], [1, '#05070a']]);
+                for (let r = 440; r > 30; r -= 18) cv.circle(230, 80, r, G.withAlpha('#6a4cff', 0.010));
+                for (let r = 380; r > 30; r -= 18) cv.circle(1390, fullH - 30, r, G.withAlpha('#2f7fd8', 0.008));
+                cv.gradientRect(0, -160, W, 190, [[0, '#000000aa'], [1, '#00000000']]);
+                cv.gradientRect(0, fullH - 120, W, 280, [[0, '#00000000'], [1, '#000000bb']]);
             }
 
             /** The app page is 12 px wider than the visible page on the left; keep that margin out of
@@ -389,9 +374,7 @@ mgu.run({
             }
 
             function cardBase(cv, x, y, w, h, accent) {
-                if (settings.get('background') !== 'white') {
-                    for (let k = 3; k >= 1; k--) cv.roundRect(x - k * 2, y + k * 2, w + k * 4, h + k * 2, CARD_R + k * 2, G.withAlpha('#000000', 0.12 + k * 0.03));
-                }
+                for (let k = 3; k >= 1; k--) cv.roundRect(x - k * 2, y + k * 2, w + k * 4, h + k * 2, CARD_R + k * 2, G.withAlpha('#000000', 0.12 + k * 0.03));
                 cv.card(x, y, w, h, CARD_R, [[0, '#151b26'], [1, '#0a0d13']]);
                 cardBorder(cv, x, y, w, h, accent);
             }
@@ -670,15 +653,10 @@ mgu.run({
                     cardBorder(cv, x, y, w, h, ACCENT_MEDIA);
                 }
                 cardHead(cv, x, y, w, T('ŞİMDİ ÇALIYOR', 'NOW PLAYING'), ACCENT_MEDIA, '');
-                const gear = !!settings.get('hide_status_bar');
                 if (cur) {
                     const playing = !clk ? T('ZAMANLI', 'TIMED') : (cur.playing ? T('ÇALIYOR', 'PLAYING') : T('DURAKLADI', 'PAUSED'));
-                    statusPill(cv, x + w - PAD - (gear ? 42 : 0), y + 22, playing, cur.playing || !clk ? '#76d49b' : '#ffb74d');
+                    statusPill(cv, x + w - PAD, y + 22, playing, cur.playing || !clk ? '#76d49b' : '#ffb74d');
                 }
-                if (gear) {
-                    settingsButton(cv, x + w - PAD - 30, y + 16, 30);
-                    gearRect = { x: x + w - PAD - 30, y: y + 16, w: 30, h: 30 };
-                } else gearRect = null;
                 if (!cur) {
                     cv.text(T('Şu anda çalan yok', 'Nothing playing'), x + PAD, y + 115, 34, WHITE, { font: F_BOLD, literal: true });
                     wrapRaw(cv, T('Telefonunda bir şarkı başlat: CarPlay ile Apple Music veya Bluetooth ile herhangi bir uygulama. Kapak ve sözler burada görünür.', 'Play a song on your phone: Apple Music over CarPlay, or any app over Bluetooth. The cover and lyrics show here.'),
@@ -728,7 +706,7 @@ mgu.run({
             }
 
             let matchLogoRef = { gs: null, opp: null };
-            let gearRect = null, galleryButtonRect = null;
+            let weatherGearRect = null, galleryButtonRect = null;
             function drawMatchLogo(cv, side, x, y, size, abbr) {
                 const buf = match.logo(side), id = side === 'gs' ? 150 : 151;
                 if (buf) {
@@ -825,7 +803,9 @@ mgu.run({
                 cardBase(cv, x, y, w, h, ACCENT_WEATHER);
                 const wd = weather.state(), right = weatherStatus(wd);
                 cardHead(cv, x, y, w, T('HAVA DURUMU', 'WEATHER'), ACCENT_WEATHER, '');
-                statusPill(cv, x + w - PAD, y + 22, right[0], right[1]);
+                settingsButton(cv, x + w - PAD - 28, y + 16, 28);
+                weatherGearRect = { x: x + w - PAD - 28, y: y + 16, w: 28, h: 28 };
+                statusPill(cv, x + w - PAD - 36, y + 22, right[0], right[1]);
                 const top = y + 78, gap = 16, colW = Math.floor((w - 2 * PAD - gap) / 2);
                 const rx = x + PAD + colW + gap;
                 // weather, left column
@@ -900,7 +880,7 @@ mgu.run({
                     const r = stackRects[col];
                     if (!r || x < r.x || x >= r.x + r.w || y < r.y || y >= r.y + r.h) continue;
                     if (stackState[col].anim) return false;
-                    if (col === 1 && stackState[1].index === 0 && gearRect && x >= gearRect.x && x < gearRect.x + gearRect.w && y >= gearRect.y && y < gearRect.y + gearRect.h) return false;
+                    if (col === 2 && stackState[2].index === 0 && weatherGearRect && x >= weatherGearRect.x && x < weatherGearRect.x + weatherGearRect.w && y >= weatherGearRect.y && y < weatherGearRect.y + weatherGearRect.h) return false;
                     if (col === 0 && stackState[0].index === 1 && galleryButtonRect && x >= galleryButtonRect.x && x < galleryButtonRect.x + galleryButtonRect.w && y >= galleryButtonRect.y && y < galleryButtonRect.y + galleryButtonRect.h) return false;
                     stackDrag = { col: col, startY: y };
                     busy(Date.now() + STACK_ANIM);
@@ -940,7 +920,7 @@ mgu.run({
                 if (!!A0.own !== ownNow) {
                     ownNow = !!A0.own;
                     if (ownNow && ctx.display && ctx.display._hmiBar) { ctx.display.hmiBarHidden = null; try { ctx.display._hmiBar(); } catch (e) { /* older kit */ } }
-                    else if (!ownNow) { shownKey = ''; showButtons(true); }
+                    else if (!ownNow) { /* HMI frame: no app bar */ }
                 }
                 const SIDE = A0.own ? 0 : 72, A = Object.assign({}, A0, { x: A0.x + SIDE, w: A0.w - SIDE });
                 if (cv.chrome) G.frame(cv, ctx.theme(), headerTabs(), 0, []);
@@ -1015,24 +995,8 @@ mgu.run({
             }, { fps: 1 });
 
             /* ---------- Probe: everything the car reports ---------- */
-            let shownKey = '';
             let ownNow = false;
-            const showButtons = (force) => {
-                if (ownNow) return;
-                const key = probe + '|' + !!clk;
-                if (key === shownKey && !force) return;
-                shownKey = key;
-                ['BTN_PAGE', 'BTN_MORE', 'BTN_SAVE'].forEach((b) => ui.visible(b, probe));
-                ui.visible('BTN_SYNC', !probe && !clk);
-                ui.text('BTN_PROBE', probe ? T('Merkez', 'Hub') : T('Prob', 'Probe'));
-            };
-            ctx.onLayout(guard('layout', () => showButtons(true)));
-            showButtons();
-            setInterval(guard('buttons', () => { if (!idle) showButtons(); }), 3000);
-            ui.onClick('BTN_PROBE', guard('probe', () => { probe = !probe; page = 0; vpage = 0; showButtons(); }));
             const nextPage = () => { page = (page + 1) % PAGES.length; vpage = 0; };
-            ui.onClick('BTN_PAGE', guard('page', nextPage));
-            ui.onClick('BTN_MORE', guard('more', () => { vpage++; }));
             const report = () => {
                 const L = ['BMW HUBS ' + VERSION + ' probe, ' + new Date().toISOString(), ''];
                 L.push('== track picked: ' + (cur ? JSON.stringify(cur) : 'none') + (clk ? ', clock ' + JSON.stringify(clk) : ', no time from the car'), '');
@@ -1065,7 +1029,6 @@ mgu.run({
                 return true;
             };
             const saveNow = () => { saveReport(); say(T('Kaydedildi: ', 'Saved to ') + reportFile, 5000); };
-            ui.onClick('BTN_SAVE', guard('save', saveNow));
             setInterval(guard('report', () => { if (!idle && np.values().length) saveReport(); }), REPORT_MS);
 
             const RANK = /metadata|item|title|artist|album|state|time|track|song/i;

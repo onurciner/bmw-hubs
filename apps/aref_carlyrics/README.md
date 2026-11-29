@@ -4,7 +4,7 @@ One screen for the car: the news and a GitHub photo gallery on the left, the son
 and the weather and clock side by side on the right. Three columns, each a vertical stack of cards, Google Home style, built for an
 iDrive 7 head unit.
 
-Version 0.24.1 · iDrive 7 · package `aref_carlyrics`
+Version 0.25.0 · iDrive 7 · package `aref_carlyrics`
 
 ## What it shows
 
@@ -118,21 +118,19 @@ headline. The small size shows the same states as two text lines.
 ## Settings
 
 - **Language / Dil** - Turkce (default) or English. The page labels, news sources, weather conditions,
-  dates change immediately; the choice is saved. Open Settings from the **Settings** tab in the app
-  header (the sliders button in the Now Playing card is the fallback when the header is hidden).
+  dates change immediately; the choice is saved. Open Settings from the sliders button in the
+  **Weather** card's top-right corner.
 - **Media** - lyrics text size, translation, timing.
 - **Weather & clock** - weather city (Ankara, Istanbul, Izmir, Bursa, Antalya, London, Berlin, New York)
   and clock offset (**UTC+3** by default; automatic from the weather city, UTC, or a fixed offset).
-- **Screen** - **White** (default) or **Dark** page background; BMW's top bar is shown by default, and this page hides it (and the `<` back tab) if wanted.
+- **Screen** - BMW's top bar is shown by default; this page hides it (and the `<` back tab) if wanted.
 - **GitHub images** - tap the row to open BMW's text entry and type the public folder as
   `owner/repo/tree/branch/folder`; `github.com/` is added automatically.
 - **More** - show the Probe tab.
 
 ![Settings > Language / Dil](../../docs/screenshots/aref_carlyrics/settings-language.png)
 
-The Settings preview is a design mockup. The real Settings list is BMW's HMI screen; with the app header
-shown, it opens from the **Settings** tab there. The sliders button in the Now Playing card remains when
-the top bar is hidden.
+The Settings preview is a design mockup. The real Settings list is BMW's HMI screen; it opens from the sliders button in the Weather card's top-right corner.
 
 ## How it reads the car
 
