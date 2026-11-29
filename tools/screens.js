@@ -304,6 +304,15 @@ async function carLyrics() {
     later = 20000;
     await h.widget('widget-news.png');
     later = 0;
+    // put the gallery back for the layout picture, then hold the middle card and drag it onto the
+    // right column: all three card lists open and the target column shows where it will land
+    h.ctx.settings.set('slides_github', 'onurciner/bmw-hubs/tree/main/slides');
+    await new Promise((r) => setTimeout(r, 600));
+    h.touch(1, 800, 300);
+    await new Promise((r) => setTimeout(r, 700));
+    h.touch(2, 1250, 280);
+    await h.shot('MAIN', 'hub-reorder.png');
+    h.touch(3, 1250, 280);
     // the same card set with no uplink: news and weather come from the cache
     const cachedNews = { v: 1, fetchedAt: NOW - 120000, items: [
         { title: 'Türkiye\'de elektrikli araç şarj ağı hızla büyüyor', link: '', category: 'GÜNDEM', source: 'BBC TÜRKÇE', published: NOW - 3600000 },

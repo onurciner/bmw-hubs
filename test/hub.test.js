@@ -16,6 +16,7 @@ const Github = require(path.join(APP, 'github', 'gitslides.js'));
 const Speller = require(path.join(APP, 'github', 'speller.js'));
 const HW = require(path.join(__dirname, '..', 'kit', 'runtime', 'homewidget.js'));
 const DayPhoto = require(path.join(APP, 'photo', 'dayphoto.js'));
+const CardOrder = require(path.join(APP, 'cardorder.js'));
 const { Canvas: TestCanvas } = require(path.join(__dirname, '..', 'kit', 'runtime', 'canvas.js'));
 // app modules require each other as './name' (installed side by side on the car)
 const Module = require('module');
@@ -373,6 +374,46 @@ test('photo of the day: the Commons feed gives a 960 px image and its caption', 
     assert.ok(/960px-cover\.jpg/.test(p.image));
     assert.strictEqual(p.caption, 'A & B in the mountains.');
     assert.strictEqual(DayPhoto.parseFeed('<rss></rss>'), null);
+});
+
+test('card order: a saved order is used, and new cards join at the end', () => {
+    const def = CardOrder.normalize(null);
+    assert.deepStrictEqual(def.left, ['news', 'github']);
+    assert.deepStrictEqual(def.middle, ['media', 'photo', 'lyrics']);
+    assert.deepStrictEqual(def.right, ['weather', 'calendar', 'forecast']);
+    const saved = CardOrder.normalize('{"left":["github","news"],"middle":["lyrics","nope","lyrics"],"right":[]}');
+    assert.deepStrictEqual(saved.left, ['github', 'news']);
+    assert.deepStrictEqual(saved.middle, ['lyrics', 'media', 'photo']);
+    assert.deepStrictEqual(saved.right, ['weather', 'calendar', 'forecast']);
+    assert.deepStrictEqual(CardOrder.normalize('{broken').middle, def.middle);
+});
+
+test('card order: a drag moves one card and rounds through settings', () => {
+    const list = ['news', 'github'];
+    assert.deepStrictEqual(CardOrder.move(list, 0, 1), ['github', 'news']);
+    assert.deepStrictEqual(CardOrder.move(list, 1, 0), ['github', 'news']);
+    assert.deepStrictEqual(list, ['news', 'github']);
+    const orders = CardOrder.normalize(null);
+    orders.middle = CardOrder.move(orders.middle, 2, 0);
+    const again = CardOrder.normalize(CardOrder.encode(orders));
+    assert.deepStrictEqual(again.middle, ['lyrics', 'media', 'photo']);
+    assert.deepStrictEqual(again.left, orders.left);
+});
+
+test('card order: a card crosses columns, but a column never empties', () => {
+    const start = CardOrder.normalize(null);
+    const moved = CardOrder.transfer(start, 'middle', 1, 'right', 0);
+    assert.deepStrictEqual(moved.middle, ['media', 'lyrics']);
+    assert.deepStrictEqual(moved.right, ['photo', 'weather', 'calendar', 'forecast']);
+    assert.deepStrictEqual(start.middle, ['media', 'photo', 'lyrics']);
+    assert.deepStrictEqual(CardOrder.transfer(start, 'middle', 2, 'right', 3).right, ['weather', 'calendar', 'forecast', 'lyrics']);
+    assert.deepStrictEqual(CardOrder.transfer(start, 'middle', 0, 'middle', 2).middle, ['photo', 'lyrics', 'media']);
+    const one = CardOrder.normalize({ left: ['news'], middle: ['github', 'media', 'photo', 'lyrics'], right: ['weather', 'calendar', 'forecast'] });
+    assert.deepStrictEqual(CardOrder.transfer(one, 'left', 0, 'right', 0), one);
+    const repaired = CardOrder.normalize({ left: [], middle: ['media', 'photo', 'lyrics'], right: ['weather', 'calendar', 'forecast', 'news', 'github'] });
+    assert.ok(repaired.left.length >= 1);
+    assert.strictEqual(repaired.left.length + repaired.middle.length + repaired.right.length, 8);
+    assert.deepStrictEqual(CardOrder.normalize(CardOrder.encode(moved)), moved);
 });
 
 (async () => {

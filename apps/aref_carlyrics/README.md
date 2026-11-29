@@ -4,7 +4,7 @@ One screen for the car: the news and a GitHub photo gallery on the left, the son
 and the weather and clock side by side on the right. Three columns, each a vertical stack of cards, Google Home style, built for an
 iDrive 7 head unit.
 
-Version 0.28.0 · iDrive 7 · package `aref_carlyrics`
+Version 0.30.0 · iDrive 7 · package `aref_carlyrics`
 
 ## What it shows
 
@@ -23,6 +23,8 @@ Version 0.28.0 · iDrive 7 · package `aref_carlyrics`
   Galatasaray match strip and an experimental traffic-light indicator show what the car reports.
 - **Photo of the day** - Wikimedia Commons' Picture of the Day on the media column's second card.
 - **Forecast** - the next hours and five days from Open-Meteo on the weather column's third card.
+- **Card order** - hold a card and drag it within its column or onto another column; a column always
+  keeps at least one card, and the layout is remembered.
 
 ## Offline
 
@@ -58,6 +60,12 @@ The second cards:
 The third cards:
 
 ![The third card in the middle and right columns](../../docs/screenshots/aref_carlyrics/hub-page3.png)
+
+Hold a card for half a second and drag it up or down to change the order, or sideways onto another column
+to move it there. All three card lists appear while dragging; every column always keeps at least one card.
+Releasing saves the layout for the next start.
+
+![Moving a card from the middle column to the right column](../../docs/screenshots/aref_carlyrics/hub-reorder.png)
 
 ## GitHub gallery
 

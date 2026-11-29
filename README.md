@@ -7,7 +7,7 @@ middle, and the weather and clock side by side on the right. Three columns, each
 cards, Google Home style, for an iDrive 7 (MGU) head unit.
 
 The app installs through [mgu-store](https://github.com/robertnisipeanu/mgu-store) and is built from
-source on the head unit. Version `0.28.0`; package id `aref_carlyrics`, display name **BMW HUBS**.
+source on the head unit. Version `0.30.0`; package id `aref_carlyrics`, display name **BMW HUBS**.
 
 ## The three columns
 
@@ -67,6 +67,12 @@ at the bottom show where in the stack you are. The transition is animated.
 ![The second card in each column](docs/screenshots/aref_carlyrics/hub-page2.png)
 
 ![The third card in the middle and right columns](docs/screenshots/aref_carlyrics/hub-page3.png)
+
+Hold a card for half a second and drag it up or down to change the order, or sideways onto another column
+to move it there. All three card lists appear while dragging; every column always keeps at least one card.
+Releasing saves the layout, also after a restart.
+
+![Moving a card from the middle column to the right column](docs/screenshots/aref_carlyrics/hub-reorder.png)
 
 ### GitHub gallery
 

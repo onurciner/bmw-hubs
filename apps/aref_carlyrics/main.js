@@ -41,11 +41,12 @@ const Match = require('./galatasaray');
 const TrafficLib = require('./trafficlight');
 const GithubLib = require('./gitslides');
 const DayPhoto = require('./dayphoto');
+const CardOrder = require('./cardorder');
 const { spell } = require('./speller');
 const decodeJpeg = require('./jpeg_decoder');
 const Png = require('./kit/png');
 
-const VERSION = '0.28.0';
+const VERSION = '0.30.0';
 const HOMEPAGE = 'https://github.com/arefahmad/idrive7-apps';
 const W = 1600, H = 520;
 const IFACES = [
@@ -72,6 +73,8 @@ const CARD_R = 26, CARD_GAP = 20, PAD = 22;
 const CARD_M = 20;                 // equal margin around the card block
 const LINE_HEIGHT = 1.5;          // line-height for the card's text blocks
 const V_GAP = 20, STACK_ANIM = 280; // vertical card stack gap and transition time
+const REORDER_HOLD_MS = 520;        // a card picked up after this long a press, then dragged
+const REORDER_SLOP = 12;            // a shorter move is still a press, a longer one is a swipe
 const SLIDE_MS = 7000, SLIDE_FADE_MS = 650; // GitHub gallery: one picture, then the next
 const SLIDE_IDS = [200, 201, 202, 203, 204, 205, 206, 207];
 const PHOTO_ID = 210;
@@ -942,11 +945,26 @@ mgu.run({
             }
 
             /* ---------- the three vertical card stacks ---------- */
-            const pageSets = [
-                [drawNews, drawGithubSlides],
-                [drawMedia, drawPhotoPage, drawLyricsPage],
-                [drawWeather, drawCalendarPage, drawForecastPage],
-            ];
+            const CARD_DRAW = {
+                news: drawNews, github: drawGithubSlides,
+                media: drawMedia, photo: drawPhotoPage, lyrics: drawLyricsPage,
+                weather: drawWeather, calendar: drawCalendarPage, forecast: drawForecastPage,
+            };
+            const CARD_ACCENT = {
+                news: ACCENT_NEWS, github: ACCENT_GALLERY, media: ACCENT_MEDIA,
+                photo: ACCENT_PHOTO, lyrics: ACCENT_MEDIA, weather: ACCENT_WEATHER,
+                calendar: ACCENT_WEATHER, forecast: ACCENT_WEATHER,
+            };
+            const CARD_LABEL = {
+                news: ['Haberler', 'News'], github: ['GitHub görselleri', 'GitHub images'],
+                media: ['Şimdi Çalıyor', 'Now Playing'], photo: ['Günün Fotoğrafı', 'Photo of the day'],
+                lyrics: ['Şarkı sözleri', 'Full lyrics'], weather: ['Hava durumu', 'Weather'],
+                calendar: ['Takvim', 'Calendar'], forecast: ['Tahmin', 'Forecast'],
+            };
+            const COLUMN_LABEL = [['SOL SÜTUN', 'LEFT COLUMN'], ['ORTA SÜTUN', 'MIDDLE COLUMN'], ['SAĞ SÜTUN', 'RIGHT COLUMN']];
+            const cardName = (id) => { const n = CARD_LABEL[id]; return n ? T(n[0], n[1]) : id; };
+            let cardOrders = CardOrder.normalize(settings.get('card_order'));
+            let pageSets = CardOrder.COLUMNS.map((col) => cardOrders[col].map((id) => CARD_DRAW[id]));
             const STACK_ACCENTS = [ACCENT_NEWS, ACCENT_MEDIA, ACCENT_WEATHER];
             const stackState = [
                 { index: 0, off: 0, anim: null },
@@ -972,6 +990,92 @@ mgu.run({
                 for (let i = 0; i < n; i++) cv.circle(cx + (i - (n - 1) / 2) * 10, cy, i === index ? 3 : 2, i === index ? accent : G.withAlpha(WHITE, 0.20));
             }
 
+            /** How many cards each column has while the held card sits in the target column. */
+            function reorderCounts(sd) {
+                const counts = [pageSets[0].length, pageSets[1].length, pageSets[2].length];
+                if (sd.toCol !== sd.col && counts[sd.col] > 1) { counts[sd.col] -= 1; counts[sd.toCol] += 1; }
+                return counts;
+            }
+
+            function reorderInvalid(sd) {
+                return sd.toCol !== sd.col && pageSets[sd.col].length <= 1;
+            }
+
+            /** The three card lists share a row height, so a card can cross a column without jumping. */
+            function reorderLayout(sd) {
+                const counts = reorderCounts(sd), gap = 10;
+                let maxN = 1;
+                counts.forEach((n) => { if (n > maxN) maxN = n; });
+                const h = stackRects[0] ? stackRects[0].h : 480;
+                const rowH = Math.max(44, Math.min(64, Math.floor((h - 168 - (maxN - 1) * gap) / maxN)));
+                const geos = [0, 1, 2].map((col) => {
+                    const r = stackRects[col], n = counts[col];
+                    const total = rowH * n + gap * (n - 1);
+                    return { x: r.x + PAD, w: r.w - PAD * 2, y: r.y + (r.h - total) / 2 + 28, rowH: rowH, gap: gap, n: n };
+                });
+                return { counts: counts, geos: geos, rowH: rowH, gap: gap };
+            }
+
+            function drawReorderRow(cv, geo, y, id, lifted, edge) {
+                const ac = edge || CARD_ACCENT[id] || WHITE;
+                if (lifted) cv.roundRect(geo.x + 5, y + 7, geo.w - 10, geo.rowH, 16, '#000000a0');
+                cv.roundRect(geo.x, y, geo.w, geo.rowH, 16, lifted ? G.withAlpha(ac, 0.18) : G.withAlpha(WHITE, 0.055));
+                cv.strokeRoundRect(geo.x, y, geo.w, geo.rowH, 16, lifted ? 2 : 1, lifted ? ac : G.withAlpha(WHITE, 0.12));
+                cv.fillRect(geo.x + 14, y + geo.rowH / 2 - 9, 3, 18, G.withAlpha(ac, 0.9));
+                cv.text(cardName(id), geo.x + 30, y + geo.rowH / 2 + 5, 16, lifted ? WHITE : G.withAlpha(WHITE, 0.72), { font: F_BOLD, literal: true });
+                const gx = geo.x + geo.w - 24;
+                for (let k = 0; k < 3; k++) cv.fillRect(gx, y + geo.rowH / 2 - 6 + k * 5, 9, 2, G.withAlpha(WHITE, lifted ? 0.55 : 0.22));
+            }
+
+            function drawReorderPanel(cv, col, sd, layout) {
+                const r = stackRects[col], key = CardOrder.COLUMNS[col], order = cardOrders[key], geo = layout.geos[col];
+                const source = col === sd.col, target = col === sd.toCol, invalid = target && reorderInvalid(sd);
+                const card = cardOrders[CardOrder.COLUMNS[sd.col]][sd.from] || '';
+                const ac = invalid ? '#ff6b6b' : (CARD_ACCENT[card] || STACK_ACCENTS[sd.col]), label = COLUMN_LABEL[col];
+                cv.roundRect(r.x, r.y, r.w, r.h, CARD_R, '#000000');
+                cv.strokeRoundRect(r.x, r.y, r.w, r.h, CARD_R, target ? 2 : 1,
+                    target ? ac : source ? G.withAlpha(ac, 0.45) : G.withAlpha(WHITE, 0.12));
+                if (source) {
+                    cv.text(T('KARTLARI SIRALA', 'REORDER CARDS'), r.x + PAD, r.y + 38, 13, WHITE, { font: F_BOLD, spacing: 1.8, literal: true });
+                    cv.text(T('Karta basılı tutup sürükleyin', 'Hold a card, then drag it'), r.x + PAD, r.y + 60, 10, G.withAlpha(WHITE, 0.45), { font: F_MED, literal: true });
+                } else {
+                    cv.text(T(label[0], label[1]), r.x + PAD, r.y + 38, 11, G.withAlpha(WHITE, 0.55), { font: F_BOLD, spacing: 1.6, literal: true });
+                }
+                if (target && !source) {
+                    cv.text(invalid ? T('BURAYA BIRAKILAMAZ', 'CANNOT MOVE HERE') : T('BURAYA BIRAK', 'DROP HERE'),
+                        r.x + PAD, r.y + 60, 10, invalid ? '#ff6b6b' : ac, { font: F_BOLD, literal: true });
+                }
+                if (target && !invalid) {
+                    const destY = geo.y + sd.to * (geo.rowH + geo.gap);
+                    cv.roundRect(geo.x, destY, geo.w, geo.rowH, 16, G.withAlpha(ac, 0.10));
+                    cv.strokeRoundRect(geo.x, destY, geo.w, geo.rowH, 16, 1, G.withAlpha(ac, 0.55));
+                }
+                const items = order.slice();
+                if (source) items.splice(sd.from, 1);
+                if (target && !invalid) items.splice(sd.to, 0, null);
+                items.forEach((id, slot) => {
+                    if (id) drawReorderRow(cv, geo, geo.y + slot * (geo.rowH + geo.gap), id, false);
+                });
+                if (target) {
+                    cv.text(invalid ? T('HER SÜTUNDA EN AZ BİR KART KALMALI', 'KEEP AT LEAST ONE CARD PER COLUMN') :
+                        T('BIRAKINCA KAYDEDİLİR', 'RELEASE TO SAVE'), r.x + r.w / 2, r.y + r.h - 22, 9,
+                        invalid ? '#ff6b6b' : G.withAlpha(WHITE, 0.32),
+                        { font: F_BOLD, align: 'center', spacing: 1.4, literal: true });
+                }
+            }
+
+            /** All three lists while a card is held; the held card follows the finger to any column. */
+            function drawReorder(cv) {
+                const sd = stackDrag;
+                if (!sd || sd.mode !== 'reorder') return;
+                const layout = reorderLayout(sd);
+                [0, 1, 2].forEach((col) => drawReorderPanel(cv, col, sd, layout));
+                const geo = layout.geos[sd.toCol], r = stackRects[sd.toCol];
+                const card = cardOrders[CardOrder.COLUMNS[sd.col]][sd.from] || '';
+                drawReorderRow(cv, { x: r.x + PAD, w: r.w - PAD * 2, rowH: geo.rowH }, sd.dragY, card, true,
+                    reorderInvalid(sd) ? '#ff6b6b' : null);
+            }
+
             function drawStack(cv, col, x, y, w, h, now) {
                 const st = stackState[col], pages = pageSets[col], off = stackOffset(col, now);
                 stackRects[col] = { x: x, y: y, w: w, h: h };
@@ -984,25 +1088,61 @@ mgu.run({
                 if (off === 0) stackDots(cv, x, y, w, h, pages.length, st.index, STACK_ACCENTS[col]);
             }
 
+            function stopHold(sd) {
+                if (sd && sd.timer) { clearTimeout(sd.timer); sd.timer = null; }
+            }
+
+            /** The finger has stayed still long enough: open the card layout for all three columns. */
+            function beginReorder(sd) {
+                if (!stackDrag || stackDrag !== sd || sd.mode !== 'pending') return;
+                sd.mode = 'reorder';
+                sd.from = stackState[sd.col].index;
+                sd.toCol = sd.col;
+                sd.to = sd.from;
+                const geo = reorderLayout(sd).geos[sd.col];
+                sd.rowY = geo.y + sd.from * (geo.rowH + geo.gap);
+                sd.offsetY = Math.max(0, Math.min(geo.rowH - 1, sd.startY - sd.rowY));
+                sd.dragY = sd.rowY;
+                busy(Date.now() + 600);
+            }
+
             FS.drag(ctx, (x, y) => {
                 if (stackDrag) return false;
                 for (let col = 0; col < 3; col++) {
                     const r = stackRects[col];
                     if (!r || x < r.x || x >= r.x + r.w || y < r.y || y >= r.y + r.h) continue;
                     if (stackState[col].anim) return false;
-                    if (col === 2 && stackState[2].index === 0 && weatherGearRect && x >= weatherGearRect.x && x < weatherGearRect.x + weatherGearRect.w && y >= weatherGearRect.y && y < weatherGearRect.y + weatherGearRect.h) return false;
-                    if (col === 0 && stackState[0].index === 1 && galleryButtonRect && x >= galleryButtonRect.x && x < galleryButtonRect.x + galleryButtonRect.w && y >= galleryButtonRect.y && y < galleryButtonRect.y + galleryButtonRect.h) return false;
-                    stackDrag = { col: col, startY: y };
-                    busy(Date.now() + STACK_ANIM);
+                    const card = cardOrders[CardOrder.COLUMNS[col]][stackState[col].index];
+                    if (card === 'weather' && weatherGearRect && x >= weatherGearRect.x && x < weatherGearRect.x + weatherGearRect.w && y >= weatherGearRect.y && y < weatherGearRect.y + weatherGearRect.h) return false;
+                    if (card === 'github' && galleryButtonRect && x >= galleryButtonRect.x && x < galleryButtonRect.x + galleryButtonRect.w && y >= galleryButtonRect.y && y < galleryButtonRect.y + galleryButtonRect.h) return false;
+                    const sd = { col: col, startX: x, startY: y, mode: 'pending', timer: null, from: 0, toCol: col, to: 0, rowY: 0, offsetY: 0, dragY: 0 };
+                    sd.timer = setTimeout(guard('card hold', () => beginReorder(sd)), REORDER_HOLD_MS);
+                    if (sd.timer.unref) sd.timer.unref();
+                    stackDrag = sd;
                     return true;
                 }
                 return false;
             }, (phase, x, y) => {
                 if (!stackDrag) return;
-                const col = stackDrag.col, r = stackRects[col], st = stackState[col], pages = pageSets[col];
-                if (!r) { stackDrag = null; return; }
+                const sd = stackDrag, col = sd.col, r = stackRects[col], st = stackState[col], pages = pageSets[col];
+                if (!r) { stopHold(sd); stackDrag = null; return; }
                 if (phase === 2) {
-                    const dy = y - stackDrag.startY;
+                    const dy = y - sd.startY;
+                    if (sd.mode === 'pending') {
+                        if (Math.abs(dy) < REORDER_SLOP && Math.abs(x - sd.startX) < REORDER_SLOP) return;
+                        sd.mode = 'swipe';
+                        stopHold(sd);
+                    }
+                    if (sd.mode === 'reorder') {
+                        sd.toCol = x < stackRects[1].x ? 0 : x < stackRects[2].x ? 1 : 2;
+                        const geo = reorderLayout(sd).geos[sd.toCol];
+                        const minY = geo.y - 8, maxY = geo.y + Math.max(0, geo.n - 1) * (geo.rowH + geo.gap) + 8;
+                        sd.dragY = Math.max(minY, Math.min(maxY, y - sd.offsetY));
+                        const center = sd.dragY + geo.rowH / 2, first = geo.y + geo.rowH / 2;
+                        sd.to = clamp(Math.round((center - first) / (geo.rowH + geo.gap)), 0, Math.max(0, geo.n - 1));
+                        busy(Date.now() + STACK_ANIM);
+                        return;
+                    }
                     const up = st.index < pages.length - 1 ? r.h + V_GAP : r.h * 0.15;
                     const down = st.index > 0 ? r.h + V_GAP : r.h * 0.15;
                     st.off = Math.max(-up, Math.min(down, dy));
@@ -1010,6 +1150,40 @@ mgu.run({
                     return;
                 }
                 if (phase !== 3) return;
+                stopHold(sd);
+                if (sd.mode === 'reorder') {
+                    const sourceKey = CardOrder.COLUMNS[col];
+                    if (sd.toCol !== col) {
+                        if (cardOrders[sourceKey].length <= 1) {
+                            say(T('Her sütunda en az bir kart kalmalı', 'Keep at least one card in each column'), 3200);
+                        } else {
+                            const targetKey = CardOrder.COLUMNS[sd.toCol];
+                            cardOrders = CardOrder.transfer(cardOrders, sourceKey, sd.from, targetKey, sd.to);
+                            pageSets[col] = cardOrders[sourceKey].map((id) => CARD_DRAW[id]);
+                            pageSets[sd.toCol] = cardOrders[targetKey].map((id) => CARD_DRAW[id]);
+                            settings.set('card_order', CardOrder.encode(cardOrders));
+                            stackState[col].index = Math.min(sd.from, pageSets[col].length - 1);
+                            stackState[sd.toCol].index = Math.min(sd.to, pageSets[sd.toCol].length - 1);
+                            stackState[col].off = 0; stackState[col].anim = null;
+                            stackState[sd.toCol].off = 0; stackState[sd.toCol].anim = null;
+                            say(T('Kart taşındı', 'Card moved'), 2400);
+                        }
+                    } else if (sd.from !== sd.to) {
+                        cardOrders[sourceKey] = CardOrder.move(cardOrders[sourceKey], sd.from, sd.to);
+                        pageSets[col] = cardOrders[sourceKey].map((id) => CARD_DRAW[id]);
+                        settings.set('card_order', CardOrder.encode(cardOrders));
+                        st.index = sd.to;
+                        say(T('Kart sırası kaydedildi', 'Card order saved'), 2400);
+                    }
+                    st.off = 0; st.anim = null; stackDrag = null;
+                    busy(Date.now() + 120);
+                    return;
+                }
+                if (sd.mode === 'pending') {
+                    stackDrag = null;
+                    busy(Date.now() + 40);
+                    return;
+                }
                 const threshold = Math.max(40, Math.min(90, r.h * 0.16));
                 let to = 0, toIndex = st.index;
                 if (st.off < -threshold && st.index < pages.length - 1) { to = -(r.h + V_GAP); toIndex = st.index + 1; }
@@ -1048,6 +1222,7 @@ mgu.run({
                 drawStack(cv, 0, A.x + m, cy, cardW, ch, now);
                 drawStack(cv, 1, A.x + m + cardW + gap, cy, cardW, ch, now);
                 drawStack(cv, 2, A.x + m + (cardW + gap) * 2, cy, cardW, ch, now);
+                if (stackDrag && stackDrag.mode === 'reorder') drawReorder(cv);
                 if (toast && Date.now() < toast.until) {
                     const tb = cv.fade(), tn = Date.now();
                     cv.fade(tb * Math.min(easeOut((tn - toast.at) / 250), easeOut((toast.until - tn) / 300)));
