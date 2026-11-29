@@ -13,7 +13,7 @@
 const fs = require('fs');
 const path = require('path');
 
-const USER_AGENT = 'BMW-HUBS/0.21.0 (iDrive 7 head-unit app)';
+const USER_AGENT = 'BMW-HUBS/0.21.1 (iDrive 7 head-unit app)';
 const EVERY_MS = 30 * 60 * 1000;
 const RETRY_MS = 5 * 60 * 1000;
 const ROTATE_MS = 30 * 1000;
