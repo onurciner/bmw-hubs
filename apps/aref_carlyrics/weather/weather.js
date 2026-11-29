@@ -162,7 +162,7 @@ class Weather {
             '&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max' +
             '&timezone=auto&forecast_days=5';
         this.request('GET', 'api.open-meteo.com', query, {
-            'User-Agent': 'BMW-HUBS/0.30.0', 'Accept': 'application/json',
+            'User-Agent': 'BMW-HUBS/0.31.1', 'Accept': 'application/json',
         }).then((r) => {
             if (r.status !== 200) throw new Error('HTTP ' + r.status);
             const j = JSON.parse(r.body.toString('utf8'));

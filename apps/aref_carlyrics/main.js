@@ -46,7 +46,7 @@ const { spell } = require('./speller');
 const decodeJpeg = require('./jpeg_decoder');
 const Png = require('./kit/png');
 
-const VERSION = '0.30.0';
+const VERSION = '0.31.1';
 const HOMEPAGE = 'https://github.com/arefahmad/idrive7-apps';
 const W = 1600, H = 520;
 const IFACES = [
@@ -169,7 +169,7 @@ mgu.run({
                 return top < a.y ? Object.assign({}, a, { y: top, h: a.bottom - top }) : a;
             }
             const lyrics = new LyricsLib.Lyrics(request, log, 'BMW-HUBS/' + VERSION + ' (iDrive 7 head-unit app; ' + HOMEPAGE + ')', path.join(ctx.dataDir, 'lyrics'));
-            const artwork = new ART.Artwork(request, log, undefined, { dir: path.join(ctx.dataDir, 'covers') });
+            const artwork = new ART.Artwork(request, log, undefined, { dir: path.join(ctx.dataDir, 'covers'), png: Png });
             const translator = new TR.Translator((m, h, p, hd, b) => net.request(m, h, p, hd, b), log, ctx.dataDir, path.join(ctx.dataDir, 'lyrics'), LyricsLib.Lyrics.diskKey);
             const np = new NP.NowPlaying(ctx.signals, log, IFACES);
             const news = new NewsLib.News({ request: request, dataDir: ctx.dataDir, language: settings.get('language') }, log);
@@ -717,7 +717,7 @@ mgu.run({
                 }
                 if (!cur) {
                     cv.text(T('Şu anda çalan yok', 'Nothing playing'), x + PAD, y + 115, 34, WHITE, { font: F_BOLD, literal: true });
-                    wrapRaw(cv, T('Telefonunda bir şarkı başlat: CarPlay ile Apple Music veya Bluetooth ile herhangi bir uygulama. Kapak ve sözler burada görünür.', 'Play a song on your phone: Apple Music over CarPlay, or any app over Bluetooth. The cover and lyrics show here.'),
+                    wrapRaw(cv, T('Telefonunda bir şarkı başlat: CarPlay veya Android Auto ile ya da Bluetooth ile herhangi bir uygulama. Kapak ve sözler burada görünür.', 'Play a song on your phone: over CarPlay or Android Auto, or any app over Bluetooth. The cover and lyrics show here.'),
                         19, w - 2 * PAD, 3, { font: F_MED }).forEach((r, k) => cv.text(r, x + PAD, y + 150 + k * 29, 19, G.withAlpha(WHITE, 0.55), { font: F_MED, literal: true }));
                     cv.text(T('HABERLER  ·  HAVA  ·  TAKVİM', 'NEWS  ·  WEATHER  ·  CALENDAR'), x + PAD, y + h - 22, 9, G.withAlpha(WHITE, 0.25), { font: F_BOLD, spacing: 2, literal: true });
                     return;
@@ -1330,7 +1330,7 @@ mgu.run({
                 let rows = [];
                 if (page === 0) {
                     const v = np.values().slice().sort((a, b) => (RANK.test(b.key) ? 1 : 0) - (RANK.test(a.key) ? 1 : 0) || b.changes - a.changes || b.at - a.at);
-                    if (!v.length) rows.push(T('Henüz bir şey yok. CarPlay bağlıyken telefonundan bir şarkı başlat.', 'Nothing yet. Play a song on your phone with CarPlay connected.'));
+                    if (!v.length) rows.push(T('Henüz bir şey yok. CarPlay veya Android Auto bağlıyken telefonundan bir şarkı başlat.', 'Nothing yet. Play a song on your phone with CarPlay or Android Auto connected.'));
                     rows = rows.concat(v.map((x) => x.key.replace('MediaPlayer/', '') + ' = ' + x.text + (x.changes ? '  (' + x.changes + T(' değişim', ' changes') + ')' : '')));
                 } else if (page === 1) {
                     if (catalog.error) rows.push(T('Katalog okunamadı: ', 'Catalog not read: ') + catalog.error);

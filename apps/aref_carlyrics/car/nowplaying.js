@@ -1,6 +1,6 @@
 'use strict';
 /**
- * nowplaying.js - finds the track the car is playing (Apple Music over CarPlay, Bluetooth, USB...) in the
+ * nowplaying.js - finds the track the car is playing (CarPlay, Android Auto, Bluetooth, USB...) in the
  * head unit's own SOME/IP interfaces.
  *
  * Nobody has documented which interface and field carry the CarPlay track on iDrive 7, so this module
@@ -23,7 +23,7 @@ const fs = require('fs');
 
 const CATALOG = '/etc/oap/someip/someip-interfaces.json';
 const MAX_FIELDS = 120;          // per interface instance
-const MAX_INSTANCES = 12;        // per interface (BMW's MediaPlayer has one per source: USB, Bluetooth, CarPlay...)
+const MAX_INSTANCES = 12;        // per interface (BMW's MediaPlayer has one per source: USB, Bluetooth, CarPlay, Android Auto...)
 const MAX_DEPTH = 5;             // into a field's struct
 const MAX_LEAVES = 60;           // per field value
 
@@ -238,9 +238,9 @@ class NowPlaying {
     }
 
     /**
-     * The track from BMW's MediaPlayer as it reports it (CarPlay included: instance CarPlayMedia), or null:
+     * The track from BMW's MediaPlayer as it reports it (CarPlay: CarPlayMedia, Android Auto: AndroidAutoProjected), or null:
      * currentItemMetadata [{ key: 'TITLE', value: { stringValue } }...], currentItemTime { elapsed, total }
-     * in ms, playerState PLAYER_STATE_PLAY / _PAUSE / _STOP. The instance that plays wins, CarPlay first.
+     * in ms, playerState PLAYER_STATE_PLAY / _PAUSE / _STOP. The instance that plays wins, CarPlay and Android Auto first.
      */
     player() {
         const groups = new Map();       // "Iface/inst" -> { meta, time, state, speed }

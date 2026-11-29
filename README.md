@@ -7,7 +7,7 @@ middle, and the weather and clock side by side on the right. Three columns, each
 cards, Google Home style, for an iDrive 7 (MGU) head unit.
 
 The app installs through [mgu-store](https://github.com/robertnisipeanu/mgu-store) and is built from
-source on the head unit. Version `0.30.0`; package id `aref_carlyrics`, display name **BMW HUBS**.
+source on the head unit. Version `0.31.1`; package id `aref_carlyrics`, display name **BMW HUBS**.
 
 ## The three columns
 
@@ -21,9 +21,10 @@ internet.
 
 ### Now playing
 
-The song, artist and album come from BMW's own media interfaces. The car's own artwork (`COVER_FILE`) is
-tried first and is cached on disk; when the car has no artwork, the app asks Apple's iTunes Search API,
-Deezer's public search and MusicBrainz / Cover Art Archive, in that order.
+The song, artist and album come from BMW's own media interfaces. The car's own artwork (`COVER_FILE`) -
+CarPlay's JPEG or Android Auto's PNG - is tried first and is cached on disk; when the car has no artwork,
+the app asks Apple's iTunes Search API, Deezer's public search and MusicBrainz / Cover Art Archive, in
+that order.
 
 The app background is solid black. The cover is blurred behind the whole media card and
 sharp in the corner, so the card follows the artwork while the page does not. While the cover lookup runs,
@@ -169,7 +170,7 @@ the sliders button in the Weather card's top-right corner.
 
 The **Probe** screen shows what the car reports and what the cards have cached:
 
-- every value from the CarPlay and media interfaces;
+- every value from the CarPlay, Android Auto and media interfaces;
 - media interfaces in the SOME/IP catalog that name a title, artist, album or now-playing data;
 - subscription status, the news and weather cache state, and the report file.
 

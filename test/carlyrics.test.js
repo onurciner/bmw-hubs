@@ -14,6 +14,8 @@ const resolve0 = Module._resolveFilename;
 const FLAT = { './lyrics': path.join(APP, 'stage', 'lyrics.js'), './jpeg_decoder': path.join(APP, 'vendor', 'jpeg_decoder.js') };
 Module._resolveFilename = function (req) { return FLAT[req] || resolve0.apply(this, arguments); };
 const ART = require(path.join(APP, 'art', 'artwork.js'));
+const Png = require(path.join(__dirname, '..', 'kit', 'runtime', 'png.js'));
+const { Canvas: TestCanvas } = require(path.join(__dirname, '..', 'kit', 'runtime', 'canvas.js'));
 
 const tests = [];
 const test = (name, fn) => tests.push([name, fn]);
@@ -263,6 +265,26 @@ test('artwork from the car itself: its own cover file, no internet', async () =>
     a.get(t); await new Promise((r) => setTimeout(r, 200));
     const e = a.get(t);
     assert.strictEqual(e.state, 'ready'); assert.strictEqual(e.n, 300); assert.strictEqual(net, 0);
+});
+
+test('artwork: Android Auto\'s PNG cover is read from the car, offline', async () => {
+    assert.strictEqual(ART.carCover('/var/cache/projectedmodes/aapd-cover-art-0.png'), true);
+    assert.strictEqual(ART.carCover('/tmp/mediaramdisk_hu/covers/cover_MGU_MediaEngineWifi_7.jpg'), true);
+    assert.strictEqual(ART.carCover('/etc/shadow'), false);
+    const dir = fs.mkdtempSync('/tmp/mediaramdisk-');
+    const file = path.join(dir, 'aapd-cover-art-0.png');
+    const cv = new TestCanvas(32, 32);
+    cv.fillRect(0, 0, 32, 32, '#3a7ca5');
+    fs.writeFileSync(file, cv.png());
+    let net = 0;
+    const a = new ART.Artwork(() => { net++; return Promise.reject(new Error('offline')); }, { info() {}, warn() {} }, undefined, { px: 300, blur: false, png: Png });
+    const t = { title: 'ARABA', artist: 'M Lisa', album: 'ARABA', cover: file };
+    a.get(t); await new Promise((r) => setTimeout(r, 200));
+    const e = a.get(t);
+    assert.strictEqual(e.state, 'ready');
+    assert.strictEqual(e.src, 'car');
+    assert.strictEqual(e.n, 300);
+    assert.strictEqual(net, 0);
 });
 
 test('artwork: the car\'s own cover replaces an iTunes one when it shows up later', async () => {

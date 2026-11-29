@@ -3,9 +3,11 @@
  * artwork.js - the album art for a song, and the blurred backdrop made from it.
  *
  * The cover comes first from the car itself: BMW's media service saves the phone's artwork for the song playing
- * (CarPlay sends it) as a JPEG on a RAM disk, and names it in the song's metadata (COVER_FILE, e.g.
- * /tmp/mediaramdisk_hu/covers/cover_MGU_MediaEngineWifi_7.jpg, readable by apps): no internet needed, and
- * exactly what Apple Music shows. Without it (no file, not readable), Apple's iTunes Search API (free, no key). It is decoded on the car (vendor/jpeg_decoder.js)
+ * (CarPlay or Android Auto sends it) and names it in the song's metadata (COVER_FILE): a JPEG on a RAM disk for
+ * CarPlay (e.g. /tmp/mediaramdisk_hu/covers/cover_MGU_MediaEngineWifi_7.jpg) or a PNG in the projected-mode
+ * cache for Android Auto (/var/cache/projectedmodes/aapd-cover-art-0.png). Both are readable by apps, need no
+ * internet, and are exactly what the phone shows. Without one (no file, not readable), Apple's iTunes Search API
+ * (free, no key). It is decoded on the car (vendor/jpeg_decoder.js, kit/png.js)
  * into two pixel pictures:
  *
  *   cover: ART_PX x ART_PX, centre-cropped, corners rounded in its alpha
@@ -37,6 +39,11 @@ const CAR_WAIT_MS = 1200;      // a new song: give the car this long to name its
 const MISSING_MS = 600000;    // no match found: asked again after 10 min (a skip can send a half-changed title)
 const DISK_MAX = 300;         // covers kept on disk (opts.dir): a song played again shows at once, even offline
 const RAW_MAX_BYTES = 25e6;   // decoded covers kept too (.rgba next to the .jpg): a replay needs no JPEG decode (1-6 s on a busy head unit)
+// the car's own cover paths: CarPlay's JPEG RAM disk and Android Auto's projected-mode PNGs
+const CAR_COVER = /^\/(?:tmp\/mediaramdisk|var\/cache\/projectedmodes\/)/;
+
+/** Whether a metadata COVER_FILE is a car cover the app may read. */
+function carCover(file) { return CAR_COVER.test(String(file || '')); }
 
 /** Lower-case words only, for comparing names ("Lil' Uzi Vert" ~ "lil uzi vert"). */
 function norm(s) { return LyricsLib.fold(String(s || '')).toLowerCase().replace(/\(.*?\)|\[.*?\]/g, '').replace(/[^a-z0-9]+/g, ' ').trim(); }
@@ -250,6 +257,8 @@ class Artwork {
         this.log = log;
         this.decode = decode || require('./jpeg_decoder');
         this.opts = Object.assign({ px: ART_PX, blur: true, dir: null, cache: CACHE }, opts);
+        this.png = this.opts.png || null;
+        if (!this.png) { try { this.png = require('./kit/png'); } catch (e) { this.png = null; } }
         this.cache = new Map();      // key -> entry
         this.busy = new Set();
         this.want = { k: null, since: 0 };
@@ -286,7 +295,9 @@ class Artwork {
         if (e && !again && !(e.state === 'error' && now - e.at > RETRY_MS) && !(e.state === 'missing' && now - e.at > MISSING_MS)) return e;
         if (this.want.k !== k) this.want = { k: k, since: now - (now - this.want.since >= SKIP_MS ? SETTLE_MS : 0) };
         // one lookup at a time, for the song that has stayed current: fast skips start nothing
-        const settled = now - this.want.since >= SETTLE_MS || !!track.cover || (this.opts.dir && this._file(k) && require('fs').existsSync(this._file(k)));
+        const fs = require('fs'), cached = this.opts.dir ? this._file(k) : null;
+        const settled = now - this.want.since >= SETTLE_MS || !!track.cover ||
+            (cached && (fs.existsSync(cached) || fs.existsSync(cached.replace(/\.jpg$/, '.' + this.opts.px + '.rgba'))));
         // the song that stays current may start beside one older lookup still on its way (at most two)
         const waitCar = this.sawCover && !track.cover && now - this.want.since < CAR_WAIT_MS;
         if (!this.busy.has(k) && this.busy.size < 2 && settled && !waitCar) {
@@ -388,7 +399,7 @@ class Artwork {
         this.mbAt = Date.now();
         const query = 'recording:"' + lucene(LyricsLib.baseTitle(track.title)) + '" AND artist:"' + lucene(track.artist) + '"';
         const r = await this.request('GET', 'musicbrainz.org', '/ws/2/recording?query=' + encodeURIComponent(query) + '&fmt=json&limit=5',
-            { 'User-Agent': 'BMW-HUBS/0.30.0 (iDrive 7 head-unit app)', Accept: 'application/json' });
+            { 'User-Agent': 'BMW-HUBS/0.31.1 (iDrive 7 head-unit app)', Accept: 'application/json' });
         if (r.status !== 200) throw new Error('search HTTP ' + r.status);
         const rec = musicbrainzPick((JSON.parse(r.body.toString('utf8')) || {}).recordings, track);
         if (!rec || !rec.releases || !rec.releases.length) return '';
@@ -416,10 +427,11 @@ class Artwork {
 
     /** The car's own cover file for track (track.cover), or null: tried for up to ~2.4 s while the car writes it. */
     async _fromCar(track, f) {
-        const fs = require('fs'), t0 = Date.now();
-        if (!(track.cover && /^\/tmp\/mediaramdisk/.test(track.cover) && /\.(jpe?g)$/i.test(track.cover))) return null;
-        // the car reuses a few file names (cover_..._3.jpg): right after a skip the name can still hold the last song's
-        // picture. A file older than this song (its first request, less 1.5 s) isn't this song's: wait for the new one.
+        const fs = require('fs'), path = require('path'), t0 = Date.now();
+        if (!carCover(track.cover)) return null;
+        // the car reuses a few file names (cover_..._3.jpg, aapd-cover-art-0.png): right after a skip the name can
+        // still hold the last song's picture. A file older than this song (its first request, less 1.5 s) isn't
+        // this song's: wait for the new one.
         const since = (this.want && this.want.k === Artwork.key(track) ? this.want.since : Date.now()) - 1500;
         for (let i = 0; i < 8; i++) {
             try {
@@ -427,19 +439,24 @@ class Artwork {
                 try { st = fs.statSync(file); } catch (e) {
                     // the name in the metadata doesn't exist (often: the car writes the picture under another number):
                     // the newest picture in the same folder written since the song changed
-                    const dir = require('path').dirname(file);
-                    const pick = fs.readdirSync(dir).filter((n) => /\.jpe?g$/i.test(n)).map((n) => ({ f: require('path').join(dir, n), t: fs.statSync(require('path').join(dir, n)).mtime.getTime() }))
+                    const dir = path.dirname(file);
+                    const pick = fs.readdirSync(dir).filter((n) => /\.(jpe?g|png)$/i.test(n)).map((n) => ({ f: path.join(dir, n), t: fs.statSync(path.join(dir, n)).mtime.getTime() }))
                         .filter((x) => x.t >= since).sort((a, b) => b.t - a.t)[0];
                     if (!pick) throw e;
                     file = pick.f; st = fs.statSync(file);
                 }
-                if (st.mtime.getTime() < since) { if (i === 7) this.log.info('artwork: the car\'s file is still the last song\'s'); throw Object.assign(new Error('stale'), { code: 'STALE' }); }
+                // Android Auto names the current drawing (aapd-cover-art-0/1.png) in the metadata, so a file older
+                // than this app's first sight of the song is still the right picture (opening the app mid-song);
+                // CarPlay reuses one name for the next song, so there the timestamp still decides.
+                const projected = /^\/var\/cache\/projectedmodes\//.test(file);
+                if (!projected && st.mtime.getTime() < since) { if (i === 7) this.log.info('artwork: the car\'s file is still the last song\'s'); throw Object.assign(new Error('stale'), { code: 'STALE' }); }
                 const buf = await new Promise((ok, no) => fs.readFile(file, (e, b) => (e ? no(e) : ok(b))));
                 if (buf.length > 100) {
-                    const v = this.fromJpeg(buf, f);
+                    const png = buf.length > 8 && buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47;
+                    const v = this.fromImage(buf, f);
                     v.src = 'car'; v.carPath = track.cover; v.carMtime = st.mtime.getTime();
-                    if (f) this._save(f, buf);
-                    this.log.info('artwork: from the car in ' + (Date.now() - t0) + ' ms');
+                    if (f && !png) this._save(f, buf);
+                    this.log.info('artwork: from the car in ' + (Date.now() - t0) + ' ms' + (png ? ' (PNG)' : ''));
                     return v;
                 }
             } catch (e) { if (i === 7 && e.code !== 'STALE') this.log.info('artwork: the car\'s file ' + (e.code || e.message)); }
@@ -468,6 +485,18 @@ class Artwork {
         return this.fromPixels(sq.px, sq.avg);
     }
 
+    /** The entry from a PNG (Android Auto) or a JPEG (CarPlay and the online services); f: cache file. */
+    fromImage(buf, f) {
+        if (buf && buf.length > 8 && buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47) {
+            if (!this.png || typeof this.png.decode !== 'function') throw new Error('PNG cover but no PNG decoder');
+            const im = this.png.decode(buf);
+            const n = this.opts.px, sq = squareResample(im.data, im.w, im.h, n, Math.round(n * ART_R));
+            if (f) this._saveRaw(f, sq.px);
+            return this.fromPixels(sq.px, sq.avg);
+        }
+        return this.fromJpeg(buf, f);
+    }
+
     /** The decoded pixels kept beside the song's .jpg (written in the background), the oldest let go past RAW_MAX_BYTES. */
     _saveRaw(f, px) {
         const fs = require('fs'), path = require('path'), out = f.replace(/\.jpg$/, '.' + this.opts.px + '.rgba');
@@ -493,4 +522,4 @@ class Artwork {
     }
 }
 
-module.exports = { Artwork, pick, deezerPick, musicbrainzPick, sized, squareResample, backdrop, blobs, ART_PX, BG_W, BG_H, BLOB_PX, BLOB_N };
+module.exports = { Artwork, carCover, pick, deezerPick, musicbrainzPick, sized, squareResample, backdrop, blobs, ART_PX, BG_W, BG_H, BLOB_PX, BLOB_N };
