@@ -44,7 +44,7 @@ const { spell } = require('./speller');
 const decodeJpeg = require('./jpeg_decoder');
 const Png = require('./kit/png');
 
-const VERSION = '0.22.0';
+const VERSION = '0.22.1';
 const HOMEPAGE = 'https://github.com/arefahmad/idrive7-apps';
 const W = 1600, H = 520;
 const IFACES = [
@@ -349,6 +349,15 @@ mgu.run({
                 for (let r = 380; r > 30; r -= 18) cv.circle(1390, fullH - 30, r, G.withAlpha('#2f7fd8', 0.008));
                 cv.gradientRect(0, -160, W, 190, [[0, '#000000aa'], [1, '#00000000']]);
                 cv.gradientRect(0, fullH - 120, W, 280, [[0, '#00000000'], [1, '#000000bb']]);
+            }
+
+            /** The app page is 12 px wider than the visible page on the left; keep that margin out of
+             *  BMW's black home/back column instead of letting the background show through it. */
+            function coverLeftColumn(cv, fullH) {
+                const pl = cv.place;
+                if (!pl || !pl.scale) return;
+                const end = (FS.TOUCH_LEFT - pl.ox) / pl.scale;
+                if (end > 0) cv.fillRect(0, -160, Math.ceil(end) + 1, fullH + 320, '#000000');
             }
 
             function cardBorder(cv, x, y, w, h, accent) {
@@ -913,6 +922,7 @@ mgu.run({
                 const a = cur ? artFor() : null;
                 if (cur) setBack(a, P, now);
                 pageBackdrop(cv, fullH);
+                coverLeftColumn(cv, fullH);
                 // cards
                 // three equal columns; each column is its own vertical stack of cards
                 const gap = CARD_GAP, cardW = (A.w - gap * 2) / 3;
@@ -1028,6 +1038,7 @@ mgu.run({
             const RANK = /metadata|item|title|artist|album|state|time|track|song/i;
             async function drawProbe() {
                 const t = ctx.theme(), cv = ctx.canvas(W, H).clear(t.bg), A = workArea(cv), PGS = PAGES[lang()];
+                coverLeftColumn(cv, H + (cv.extra || 0));
                 G.frame(cv, t, cv.chrome ? [T('Merkez', 'Hub'), T('Prob', 'Probe')] : ['BMW HUBS: probe'], cv.chrome ? 1 : 0, []);
                 const PER = Math.max(8, Math.floor((A.h - 120) / 24));
                 cv.text(PGS[page] + '  (' + (page + 1) + '/' + PGS.length + ')', A.x + 16, A.y + 30, 26, t.text, { font: 'bold', literal: true });

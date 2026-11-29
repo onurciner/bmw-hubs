@@ -45,7 +45,7 @@ const APPROX_MATCH_MS = 3 * 60 * 60 * 1000;
 const MAX_JSON = 1024 * 1024;
 const TIMEOUT_MS = 12000;
 const LOGO_RETRY_MS = 2 * 60 * 1000;
-const USER_AGENT = 'BMW-HUBS/0.22.0 (iDrive 7 head-unit app)';
+const USER_AGENT = 'BMW-HUBS/0.22.1 (iDrive 7 head-unit app)';
 const LOGO = 52;
 
 const isNum = (v) => typeof v === 'number' && isFinite(v);
