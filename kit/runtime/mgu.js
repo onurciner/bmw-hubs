@@ -558,6 +558,10 @@ function wireSettings(ctx) {
         // other types: two-row buttons in the wide settings state, label above, value below
         return ui.cells(comp, 0, { Text1stRow: ascii(s.label), Text2ndRow: ascii(settings.display(s.key)) });
     })));
+    // the app's own header tab / card button opens the refreshed settings screen without
+    // having to emit an action on the (hidden) bar button
+    const openSettings = () => refresh().then(() => ui.open('SETTINGS')).catch((e) => log.warn('settings open: ' + e));
+    ctx.openSettings = openSettings;
     schema.forEach((s) => {
         const comp = 'SET_' + s.key.toUpperCase();
         if (values(s)) {
@@ -576,7 +580,7 @@ function wireSettings(ctx) {
             const d = ctx.display;
             if (d.sheet && d.sheet.settings) { d.closeSheet(); return null; }
             // "settingsMenu": "hmi" in app.json: always BMW's own settings screens, never the drawn sheet
-            if (SPEC.settingsMenu === 'hmi') return refresh().then(() => ui.open('SETTINGS'));
+            if (SPEC.settingsMenu === 'hmi') return openSettings();
             const sh = listSheet(settings, null, { version: SPEC.version });
             sh.settings = true;
             sh.onClose = () => refresh();

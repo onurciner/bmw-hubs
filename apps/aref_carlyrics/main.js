@@ -44,7 +44,7 @@ const { spell } = require('./speller');
 const decodeJpeg = require('./jpeg_decoder');
 const Png = require('./kit/png');
 
-const VERSION = '0.23.0';
+const VERSION = '0.24.0';
 const HOMEPAGE = 'https://github.com/arefahmad/idrive7-apps';
 const W = 1600, H = 520;
 const IFACES = [
@@ -330,6 +330,8 @@ mgu.run({
             FS.setup(ctx, { hide: ['BTN_SYNC', 'BTN_PROBE', 'BTN_PAGE', 'BTN_MORE', 'BTN_SAVE'] });
             function openSettings() {
                 try {
+                    // the kit refreshes the HMI rows, then opens its Settings state
+                    if (typeof ctx.openSettings === 'function') { ctx.openSettings(); return; }
                     const b = ui.rhmi && ui.rhmi.getByName('BTN_SETTINGS');
                     if (b && b.emit) b.emit('action', {});
                 } catch (e) { log.warn('settings: ' + (e && e.message || e)); }
@@ -356,11 +358,19 @@ mgu.run({
 
             function pageBackdrop(cv, fullH) {
                 // fixed app background: no song colours, no cover wash; only the media card follows the cover
-                cv.gradientRect(0, -160, W, fullH + 320, [[0, '#080b12'], [0.52, '#0d1320'], [1, '#05070a']]);
-                for (let r = 440; r > 30; r -= 18) cv.circle(230, 80, r, G.withAlpha('#6a4cff', 0.010));
-                for (let r = 380; r > 30; r -= 18) cv.circle(1390, fullH - 30, r, G.withAlpha('#2f7fd8', 0.008));
-                cv.gradientRect(0, -160, W, 190, [[0, '#000000aa'], [1, '#00000000']]);
-                cv.gradientRect(0, fullH - 120, W, 280, [[0, '#00000000'], [1, '#000000bb']]);
+                if (settings.get('background') === 'white') {
+                    cv.gradientRect(0, -160, W, fullH + 320, [[0, '#fbfcfe'], [0.52, '#f3f6fa'], [1, '#e8edf4']]);
+                    for (let r = 440; r > 30; r -= 18) cv.circle(230, 80, r, G.withAlpha('#6a4cff', 0.018));
+                    for (let r = 380; r > 30; r -= 18) cv.circle(1390, fullH - 30, r, G.withAlpha('#2f7fd8', 0.014));
+                    cv.gradientRect(0, -160, W, 190, [[0, '#ffffffcc'], [1, '#ffffff00']]);
+                    cv.gradientRect(0, fullH - 120, W, 280, [[0, '#ffffff00'], [1, '#dfe6efaa']]);
+                } else {
+                    cv.gradientRect(0, -160, W, fullH + 320, [[0, '#080b12'], [0.52, '#0d1320'], [1, '#05070a']]);
+                    for (let r = 440; r > 30; r -= 18) cv.circle(230, 80, r, G.withAlpha('#6a4cff', 0.010));
+                    for (let r = 380; r > 30; r -= 18) cv.circle(1390, fullH - 30, r, G.withAlpha('#2f7fd8', 0.008));
+                    cv.gradientRect(0, -160, W, 190, [[0, '#000000aa'], [1, '#00000000']]);
+                    cv.gradientRect(0, fullH - 120, W, 280, [[0, '#00000000'], [1, '#000000bb']]);
+                }
             }
 
             /** The app page is 12 px wider than the visible page on the left; keep that margin out of
@@ -379,7 +389,9 @@ mgu.run({
             }
 
             function cardBase(cv, x, y, w, h, accent) {
-                for (let k = 3; k >= 1; k--) cv.roundRect(x - k * 2, y + k * 2, w + k * 4, h + k * 2, CARD_R + k * 2, G.withAlpha('#000000', 0.12 + k * 0.03));
+                if (settings.get('background') !== 'white') {
+                    for (let k = 3; k >= 1; k--) cv.roundRect(x - k * 2, y + k * 2, w + k * 4, h + k * 2, CARD_R + k * 2, G.withAlpha('#000000', 0.12 + k * 0.03));
+                }
                 cv.card(x, y, w, h, CARD_R, [[0, '#151b26'], [1, '#0a0d13']]);
                 cardBorder(cv, x, y, w, h, accent);
             }
