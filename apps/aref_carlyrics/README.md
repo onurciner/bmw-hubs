@@ -4,7 +4,7 @@ One screen for the car: the news and a GitHub photo gallery on the left, the son
 and the weather and clock side by side on the right. Three columns, each a vertical stack of cards, Google Home style, built for an
 iDrive 7 head unit.
 
-Version 0.22.1 · iDrive 7 · package `aref_carlyrics`
+Version 0.23.0 · iDrive 7 · package `aref_carlyrics`
 
 ## What it shows
 
@@ -117,8 +117,8 @@ headline. The small size shows the same states as two text lines.
 ## Settings
 
 - **Language / Dil** - Turkce (default) or English. The page labels, news sources, weather conditions,
-  dates change immediately; the choice is saved. Open Settings with the sliders button in
-  the Now Playing card's header.
+  dates change immediately; the choice is saved. Open Settings from the **Settings** tab in the app
+  header (the sliders button in the Now Playing card is the fallback when the header is hidden).
 - **Media** - lyrics text size, translation, timing.
 - **Weather & clock** - weather city (Ankara, Istanbul, Izmir, Bursa, Antalya, London, Berlin, New York)
   and clock offset (**UTC+3** by default; automatic from the weather city, UTC, or a fixed offset).
@@ -129,8 +129,9 @@ headline. The small size shows the same states as two text lines.
 
 ![Settings > Language / Dil](../../docs/screenshots/aref_carlyrics/settings-language.png)
 
-The Settings preview is a design mockup. The real Settings list is BMW's HMI screen; the app opens it
-with the sliders button in the Now Playing card.
+The Settings preview is a design mockup. The real Settings list is BMW's HMI screen; with the app header
+shown, it opens from the **Settings** tab there. The sliders button in the Now Playing card remains when
+the top bar is hidden.
 
 ## How it reads the car
 

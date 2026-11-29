@@ -44,7 +44,7 @@ const { spell } = require('./speller');
 const decodeJpeg = require('./jpeg_decoder');
 const Png = require('./kit/png');
 
-const VERSION = '0.22.1';
+const VERSION = '0.23.0';
 const HOMEPAGE = 'https://github.com/arefahmad/idrive7-apps';
 const W = 1600, H = 520;
 const IFACES = [
@@ -336,11 +336,23 @@ mgu.run({
             }
             let probe = false;
             let page = 0, vpage = 0;
+            /** Header tabs: the hub, Probe when enabled/shown, and Settings last. */
+            function headerTabs() {
+                const tabs = [T('Merkez', 'Hub')];
+                if (settings.get('probe_tab') || probe) tabs.push(T('Prob', 'Probe'));
+                tabs.push(T('Ayarlar', 'Settings'));
+                return tabs;
+            }
             const PAGES = {
                 tr: ['Arabanın gönderdiği değerler', 'Katalogdaki medya arayüzleri', 'Abonelikler'],
                 en: ['Values the car sends', 'Media interfaces in the catalog', 'Subscriptions'],
             };
-            if (ctx.onTab) ctx.onTab(guard('tab', (i) => { probe = i === 1; page = 0; vpage = 0; showButtons(); }));
+            if (ctx.onTab) ctx.onTab(guard('tab', (i) => {
+                const tabs = headerTabs();
+                if (i === tabs.length - 1) { openSettings(); return; }
+                probe = i === 1;
+                page = 0; vpage = 0; showButtons();
+            }));
 
             function pageBackdrop(cv, fullH) {
                 // fixed app background: no song colours, no cover wash; only the media card follows the cover
@@ -646,12 +658,15 @@ mgu.run({
                     cardBorder(cv, x, y, w, h, ACCENT_MEDIA);
                 }
                 cardHead(cv, x, y, w, T('ŞİMDİ ÇALIYOR', 'NOW PLAYING'), ACCENT_MEDIA, '');
+                const gear = !!settings.get('hide_status_bar');
                 if (cur) {
                     const playing = !clk ? T('ZAMANLI', 'TIMED') : (cur.playing ? T('ÇALIYOR', 'PLAYING') : T('DURAKLADI', 'PAUSED'));
-                    statusPill(cv, x + w - PAD - 42, y + 22, playing, cur.playing || !clk ? '#76d49b' : '#ffb74d');
+                    statusPill(cv, x + w - PAD - (gear ? 42 : 0), y + 22, playing, cur.playing || !clk ? '#76d49b' : '#ffb74d');
                 }
-                settingsButton(cv, x + w - PAD - 30, y + 16, 30);
-                gearRect = { x: x + w - PAD - 30, y: y + 16, w: 30, h: 30 };
+                if (gear) {
+                    settingsButton(cv, x + w - PAD - 30, y + 16, 30);
+                    gearRect = { x: x + w - PAD - 30, y: y + 16, w: 30, h: 30 };
+                } else gearRect = null;
                 if (!cur) {
                     cv.text(T('Şu anda çalan yok', 'Nothing playing'), x + PAD, y + 115, 34, WHITE, { font: F_BOLD, literal: true });
                     wrapRaw(cv, T('Telefonunda bir şarkı başlat: CarPlay ile Apple Music veya Bluetooth ile herhangi bir uygulama. Kapak ve sözler burada görünür.', 'Play a song on your phone: Apple Music over CarPlay, or any app over Bluetooth. The cover and lyrics show here.'),
@@ -916,7 +931,7 @@ mgu.run({
                     else if (!ownNow) { shownKey = ''; showButtons(true); }
                 }
                 const SIDE = A0.own ? 0 : 72, A = Object.assign({}, A0, { x: A0.x + SIDE, w: A0.w - SIDE });
-                if (cv.chrome) G.frame(cv, ctx.theme(), settings.get('probe_tab') ? [T('Merkez', 'Hub'), T('Prob', 'Probe')] : [], 0, []);
+                if (cv.chrome) G.frame(cv, ctx.theme(), headerTabs(), 0, []);
                 if (!cur) follow();
                 const P = cur ? nameColours(cur.title + cur.artist) : nameColours('BMW HUBS');
                 const a = cur ? artFor() : null;
@@ -1039,7 +1054,7 @@ mgu.run({
             async function drawProbe() {
                 const t = ctx.theme(), cv = ctx.canvas(W, H).clear(t.bg), A = workArea(cv), PGS = PAGES[lang()];
                 coverLeftColumn(cv, H + (cv.extra || 0));
-                G.frame(cv, t, cv.chrome ? [T('Merkez', 'Hub'), T('Prob', 'Probe')] : ['BMW HUBS: probe'], cv.chrome ? 1 : 0, []);
+                G.frame(cv, t, cv.chrome ? headerTabs() : ['BMW HUBS: probe'], cv.chrome ? 1 : 0, []);
                 const PER = Math.max(8, Math.floor((A.h - 120) / 24));
                 cv.text(PGS[page] + '  (' + (page + 1) + '/' + PGS.length + ')', A.x + 16, A.y + 30, 26, t.text, { font: 'bold', literal: true });
                 cv.text(fit(cv, cur ? 'Track: "' + cur.title + '" by "' + cur.artist + '"' + (clk ? ', time from the car' : '') : 'Track: not found yet', 18, 760), A.right - 16, A.y + 30, 18, t.dim, { align: 'right', literal: true });
