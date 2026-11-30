@@ -15,7 +15,7 @@ const path = require('path');
 
 const HOST = 'commons.wikimedia.org';
 const FEED = '/w/api.php?action=featuredfeed&feed=potd&feedformat=rss&language=en';
-const UA = 'BMW-HUBS/0.32.0 (iDrive 7 head-unit app; github.com/onurciner/bmw-hubs)';
+const UA = 'BMW-HUBS/0.32.1 (iDrive 7 head-unit app; github.com/onurciner/bmw-hubs)';
 const PHOTO_W = 480, PHOTO_H = 300;
 const EVERY_MS = 6 * 60 * 60 * 1000;
 const MAX_IMAGE = 10 * 1024 * 1024;

@@ -48,7 +48,7 @@ const { spell } = require('./speller');
 const decodeJpeg = require('./jpeg_decoder');
 const Png = require('./kit/png');
 
-const VERSION = '0.32.0';
+const VERSION = '0.32.1';
 const HOMEPAGE = 'https://github.com/arefahmad/idrive7-apps';
 const W = 1600, H = 520;
 const IFACES = [
@@ -526,7 +526,7 @@ mgu.run({
             /** The news column's second card: images from the GitHub folder set in Settings. */
             function drawGithubSlides(cv, x, y, w, h, now) {
                 cardBase(cv, x, y, w, h, ACCENT_GALLERY);
-                cardHead(cv, x, y, w, T('GITHUB GALERİSİ', 'GITHUB GALLERY'), ACCENT_GALLERY, '');
+                cardHead(cv, x, y, w, T('GALERİ', 'GALLERY'), ACCENT_GALLERY, '');
                 const st = slides.state(), items = st.items || [], n = items.length;
                 const age = st.fetchedAt ? Math.max(0, Date.now() - st.fetchedAt) : 0;
                 const cached = !!st.error || !st.fetchedAt || age > 6 * 3600 * 1000;
@@ -593,7 +593,6 @@ mgu.run({
                 cv.noclip();
                 cv.strokeRoundRect(ix, iy, iw, ih, 14, 1, G.withAlpha(WHITE, 0.10));
                 const capY = iy + ih + 18;
-                cv.text(fitRaw(cv, items[idx].name, 11, iw - 72, { font: F_MED }), ix, capY, 11, G.withAlpha(WHITE, 0.68), { font: F_MED, literal: true });
                 cv.text((idx + 1) + ' / ' + n, ix + iw, capY, 10, G.withAlpha(WHITE, 0.35), { font: F_MED, align: 'right', literal: true });
                 const seg = (iw - (n - 1) * 6) / n;
                 for (let i = 0; i < n; i++) cv.roundRect(ix + i * (seg + 6), y + h - 34, seg, 3, 1.5, i === idx ? ACCENT_GALLERY : G.withAlpha(WHITE, 0.16));
@@ -981,7 +980,7 @@ mgu.run({
                 calendar: ACCENT_WEATHER, forecast: ACCENT_WEATHER,
             };
             const CARD_LABEL = {
-                news: ['Haberler', 'News'], github: ['GitHub görselleri', 'GitHub images'],
+                news: ['Haberler', 'News'], github: ['Galeri', 'Gallery'],
                 media: ['Şimdi Çalıyor', 'Now Playing'], photo: ['Günün Fotoğrafı', 'Photo of the day'],
                 lyrics: ['Şarkı sözleri', 'Full lyrics'], weather: ['Hava durumu', 'Weather'],
                 calendar: ['Takvim', 'Calendar'], forecast: ['Tahmin', 'Forecast'],
