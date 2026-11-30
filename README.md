@@ -7,7 +7,7 @@ middle, and the weather and clock side by side on the right. Three columns, each
 cards, Google Home style, for an iDrive 7 (MGU) head unit.
 
 The app installs through [mgu-store](https://github.com/robertnisipeanu/mgu-store) and is built from
-source on the head unit. Version `0.31.2`; package id `aref_carlyrics`, display name **BMW HUBS**.
+source on the head unit. Version `0.32.0`; package id `aref_carlyrics`, display name **BMW HUBS**.
 
 ## The three columns
 
@@ -33,7 +33,7 @@ same standard cover stays there. Synced lyrics from [LRCLIB](https://lrclib.net)
 the progress bar and times below. Lyrics are kept per song, so a song played before still shows lyrics
 offline.
 
-### Weather, clock, match and traffic light
+### Weather, clock, match and radar
 
 Current conditions and the chosen city come from [Open-Meteo](https://open-meteo.com)
 (no key, no account). The clock uses the car's own clock; the default is **UTC+3**. The weather and clock
@@ -41,17 +41,13 @@ sit side by side. Below them, the next **Galatasaray** match shows the two crest
 minute/date, exactly like the scoreboard in [bmw-cluster](https://github.com/onurciner/bmw-cluster). The
 last weather answer, its city offset and the match are cached, so the clock and score survive a restart.
 
-Under the match strip, a small three-lamp head shows the traffic light the front camera is following. It is
-**experimental** and read-only: the app subscribes to BMW's `TrafficLightRecognitionFrontCameraLegacy`
-service (`0xD536`) and reads its notifications, never the camera picture. On the car where the codes were
-matched, `0` is red and `2` is green; yellow has not been matched, so an unmapped code is shown as a number
-with every lamp dark. The service sends only while the camera follows a light, and the colour is dropped
-after 1.5 seconds without a message. It is not a driver aid: do not use it to decide whether to enter a
-junction.
+Under the match strip, a compact radar block shows the nearest fixed speed cameras and whether their
+OpenStreetMap answer is live or cached. It appears where the old experimental traffic-light indicator was;
+the traffic light is gone. See [Speed cameras](#speed-cameras).
 
 ![BMW HUBS](docs/screenshots/aref_carlyrics/hub.png)
 
-The news, song, lyrics, weather, match, traffic light and GitHub pictures in these screenshots are made up. The screens are
+The news, song, lyrics, weather, match, radar and GitHub pictures in these screenshots are made up. The screens are
 rendered on a PC from the app's own drawing code (`tools/screens.js`), not photos of a car.
 
 ## Card stacks
@@ -63,11 +59,12 @@ at the bottom show where in the stack you are. The transition is animated.
 |---|---|
 | Left | News → GitHub image gallery |
 | Middle | Now Playing → Photo of the day → Full lyrics |
-| Right | Weather, clock, match and traffic light → Calendar → Forecast |
+| Right | Weather, clock, match and radar → Calendar → Forecast |
 
 ![The second card in each column](docs/screenshots/aref_carlyrics/hub-page2.png)
 
 ![The third card in the middle and right columns](docs/screenshots/aref_carlyrics/hub-page3.png)
+
 
 Hold a card for half a second and drag it up or down to change the order, or sideways onto another column
 to move it there. All three card lists appear while dragging; every column always keeps at least one card.
@@ -106,6 +103,17 @@ service.
 
 ![Hourly and five-day forecast](docs/screenshots/aref_carlyrics/hub-page3.png)
 
+### Speed cameras
+
+The weather card's lower section lists the nearest fixed speed cameras around the car. Once an hour the app
+asks OpenStreetMap's Overpass API for the cameras within 50 km, keeps the nearest few thousand in
+`cameras/cameras.json` and warns at the top of the screen when the car is within 1 km of one. If Overpass
+is busy or the answer is too large it tries 25 km, then 10 km, and an old answer stays when the car has no
+internet. Nothing is fetched or shown without a valid GPS fix. The setting **Settings > Weather & clock >
+Speed camera warnings** turns the block and its warning off. Map data © OpenStreetMap contributors.
+
+![The radar block and the warning over the cards](docs/screenshots/aref_carlyrics/hub.png)
+
 
 ![BMW HUBS in English](docs/screenshots/aref_carlyrics/hub-en.png)
 
@@ -113,7 +121,7 @@ service.
 
 ## Offline
 
-All six network-backed pieces of data keep what they last received:
+All seven network-backed pieces of data keep what they last received:
 
 | Data | Cache |
 |---|---|
@@ -123,6 +131,7 @@ All six network-backed pieces of data keep what they last received:
 | Covers | `covers/` - downloaded artwork; the car's own `COVER_FILE` is used first |
 | GitHub pictures | `github/<hash>/` - pictures cropped to the card, with their names and fetch time |
 | Photo of the day | `dayphoto/` - the Commons picture and its caption |
+| Speed cameras | `cameras/cameras.json` - the last Overpass answer and its centre/radius |
 
 A failed refresh never clears a cache. The cards mark old data as **CACHED** or **OFFLINE** instead of
 hiding it.
@@ -170,9 +179,9 @@ the sliders button in the Weather card's top-right corner.
 
 The **Probe** screen shows what the car reports and what the cards have cached:
 
-- every value from the CarPlay, Android Auto and media interfaces;
+- every value from the CarPlay, Android Auto, media and GPS interfaces;
 - media interfaces in the SOME/IP catalog that name a title, artist, album or now-playing data;
-- subscription status, the news and weather cache state, and the report file.
+- subscription status, the car position and speed-camera cache state, and the report file.
 
 **Save report** writes `bmw-hubs-probe.txt` in the app's data folder; it is also written every minute.
 
@@ -189,8 +198,9 @@ apps/aref_carlyrics/     the app
   weather/icons.js       weather glyphs
   github/gitslides.js    the GitHub folder, downloads and cache
   photo/dayphoto.js      Wikimedia Commons picture of the day and cache
+  cameras/cameras.js     fixed speed cameras from OpenStreetMap and cache
+  car/location.js        the car's GPS / navigation position
   github/speller.js      the iDrive's own text entry for the folder
-  traffic/trafficlight.js  the experimental front-camera traffic light
   score/galatasaray.js   Galatasaray fixtures, live score and crests
   time/clock.js          local time and month calendar
   app.json               manifest, screens and settings
@@ -214,6 +224,7 @@ The app id is `aref_carlyrics`; the display name is **BMW HUBS**. This repositor
 # app logic and card tests
 node test/carlyrics.test.js
 node test/hub.test.js
+node test/radar.test.js
 
 # Chinese title / widget / settings check
 python3 tests/test_chinese_widgets.py
@@ -230,13 +241,14 @@ Never commit `dist/`, `oap-sdk/` or `node_modules/`.
 ## Privacy and safety
 
 The app is **read-only toward the car**: it subscribes to and reads fields, and never calls a method,
-writes a value, codes anything or controls the car. It draws only on the centre screen. The traffic-light indicator reads the car's recognition notifications; it never reads a camera picture.
+writes a value, codes anything or controls the car. It draws only on the centre screen. The radar block reads the car's position and OpenStreetMap's camera data; it never reads a camera picture.
 
 It has no account, no cloud and no analytics. Data stays in the app's data folder on the head unit. The
 only network requests are the RSS feeds, Open-Meteo, ESPN's fixtures/scores for Galatasaray, LRCLIB,
-iTunes, Deezer, MusicBrainz / Cover Art Archive, GitHub's public contents API and the Wikimedia Commons feed, and only the song title,
-artist, album, the fixed weather coordinates, the fixed Galatasaray team id and match ids, or the public
-GitHub folder you entered are sent. No GitHub token is used or stored.
+iTunes, Deezer, MusicBrainz / Cover Art Archive, GitHub's public contents API, the Wikimedia Commons feed
+and OpenStreetMap's Overpass API, and only the song title, artist, album, the fixed weather coordinates,
+the car's position for the camera search, the fixed Galatasaray team id and match ids, or the public GitHub
+folder you entered are sent. No GitHub token is used or stored.
 
 ## Credits
 

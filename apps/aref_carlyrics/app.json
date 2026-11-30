@@ -1,8 +1,8 @@
 {
   "id": "aref_carlyrics",
   "title": "BMW HUBS",
-  "description": "Turkish or English news, weather, the next Galatasaray match and everything the car plays in one screen: three columns, each a vertical stack of cards - left the latest politics, technology and sport headlines plus a GitHub image slideshow, in the middle the song with its cover, synced lyrics, progress and a photo of the day, right the weather, clock, match scoreboard, a five-day forecast and an experimental traffic-light indicator from the car's front-camera recognition. Swipe a card up or down to move through each column, or hold it and drag it within a column or onto another column. News, weather, the GitHub pictures and the photo of the day are cached for offline driving. Read-only toward the car. Needs internet through the Store uplink for fresh news, weather, lyrics, artwork, GitHub images and the Wikimedia Commons photo.",
-  "version": "0.31.2",
+  "description": "Turkish or English news, weather, the next Galatasaray match and everything the car plays in one screen: three columns, each a vertical stack of cards - left the latest politics, technology and sport headlines plus a GitHub image slideshow, in the middle the song with its cover, synced lyrics, progress and a photo of the day, right the weather, clock, match scoreboard, a five-day forecast, fixed speed-camera warnings. Swipe a card up or down to move through each column, or hold it and drag it within a column or onto another column. News, weather, the GitHub pictures, the photo of the day and the speed cameras are cached for offline driving. Read-only toward the car. Needs internet through the Store uplink for fresh news, weather, lyrics, artwork, GitHub images and the Wikimedia Commons photo.",
+  "version": "0.32.0",
   "vendor": "aref",
   "loggingId": "OAR1",
   "internet": true,
@@ -70,12 +70,28 @@
         "volumeChanged"
       ]
     },
-    "de.bmw.environmentalmodel.TrafficLightRecognitionFrontCameraLegacy": {
-      "_optional": "the experimental traffic-light indicator",
-      "_instances": "1",
-      "_broadcasts": [
-        "RecognitionTrafficLightCamera"
-      ]
+    "de.bmw.infotainment.GPSData": {
+      "_optional": "the car's position",
+      "_instances": [
+        "1"
+      ],
+      "GPSPositionCAN": "rs",
+      "GPSPositionExtendedCAN": "rs",
+      "gpsRawData": "s"
+    },
+    "de.bmw.infotainment.navigation.navigationstatus.NavigationStatus": {
+      "_optional": "the navigation position",
+      "_instances": [
+        "1"
+      ],
+      "currentLocation": "rs"
+    },
+    "de.bmw.infotainment.navigation.positioning.Positioning": {
+      "_optional": "the navigation position",
+      "_instances": [
+        "Main_Instance"
+      ],
+      "currentLocation": "rs"
     }
   },
   "screens": [
@@ -270,6 +286,13 @@
       "default": ""
     },
     {
+      "key": "speed_cameras",
+      "label": "Speed camera warnings (OpenStreetMap)",
+      "type": "bool",
+      "default": true,
+      "short": "Radar"
+    },
+    {
       "key": "probe_tab",
       "label": "Show the Probe tab (what the car reports)",
       "type": "bool",
@@ -314,7 +337,8 @@
       "Weather & clock",
       [
         "weather_city",
-        "time_zone"
+        "time_zone",
+        "speed_cameras"
       ]
     ],
     [

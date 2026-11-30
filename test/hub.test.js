@@ -11,7 +11,6 @@ const APP = path.join(__dirname, '..', 'apps', 'aref_carlyrics');
 const News = require(path.join(APP, 'news', 'news.js'));
 const Weather = require(path.join(APP, 'weather', 'weather.js'));
 const Clock = require(path.join(APP, 'time', 'clock.js'));
-const Traffic = require(path.join(APP, 'traffic', 'trafficlight.js'));
 const Github = require(path.join(APP, 'github', 'gitslides.js'));
 const Speller = require(path.join(APP, 'github', 'speller.js'));
 const HW = require(path.join(__dirname, '..', 'kit', 'runtime', 'homewidget.js'));
@@ -139,55 +138,6 @@ test('artwork: Deezer and MusicBrainz results are matched by title and artist', 
         { title: 'Night Drive', score: 100, 'artist-credit': [{ name: 'Sample Artist' }], releases: [{ id: 'release-1' }] },
     ], { title: 'Night Drive', artist: 'Sample Artist' });
     assert.strictEqual(m.releases[0].id, 'release-1');
-});
-
-test('traffic light: the matched colour codes, the no-light defaults and nested values', () => {
-    const red = Traffic.decode({ trafficLightID: 3, trafficLightColor: 0, trafficLightStatus: 0, trafficLightArrow: 1, qualityRecognitionTrafficLight: 10 });
-    assert.strictEqual(red.present, true);
-    assert.strictEqual(Traffic.colourOf(red.color), 'red');
-    assert.strictEqual(red.quality, 10);
-    const green = Traffic.decode({ trafficLight: { trafficLightID: '4', trafficLightColor: '2' } });
-    assert.strictEqual(green.present, true);
-    assert.strictEqual(Traffic.colourOf(green.color), 'green');
-    assert.strictEqual(Traffic.colourOf(0), 'red');
-    assert.strictEqual(Traffic.colourOf(2), 'green');
-    assert.strictEqual(Traffic.colourOf(1), '');
-    assert.strictEqual(Traffic.colourOf(3), '');
-    const none = Traffic.decode({ trafficLightID: 63, trafficLightColor: 15 });
-    assert.strictEqual(none.present, false);
-    assert.strictEqual(Traffic.decode(null), null);
-});
-
-test('traffic light: red and green are fresh for 1.5 s, then the colour is dropped', async () => {
-    let receive = null, shutdown = 0;
-    const signals = {
-        proxy: () => Promise.resolve({ shutdown: () => { shutdown++; return Promise.resolve(); } }),
-        onAvailable: () => Promise.resolve(),
-        on: (proxy, name, fn) => { receive = fn; return Promise.resolve(); },
-    };
-    const log = { info() {}, warn() {} };
-    const tl = new Traffic.TrafficLight(signals, log);
-    tl.start();
-    await new Promise((r) => setImmediate(r));
-    assert.strictEqual(tl.state().status, 'waiting');
-    receive({ trafficLightID: 4, trafficLightColor: 2, qualityRecognitionTrafficLight: 9 });
-    assert.strictEqual(tl.state().status, 'green');
-    assert.strictEqual(tl.state(Date.now() + Traffic.FRESH_MS + 1).status, 'stale');
-    receive({ trafficLightID: 63, trafficLightColor: 15 });
-    assert.strictEqual(tl.state().status, 'none');
-    receive({ trafficLightID: 5, trafficLightColor: 3 });
-    assert.strictEqual(tl.state().status, 'unknown');
-    tl.stop();
-    await new Promise((r) => setImmediate(r));
-    assert.strictEqual(shutdown, 1);
-});
-
-test('traffic light: a car without the service stays quiet', () => {
-    const tl = new Traffic.TrafficLight({}, { info() {}, warn() {} });
-    tl.start();
-    const s = tl.state();
-    assert.strictEqual(s.status, 'unavailable');
-    assert.ok(/SOME\/IP/.test(s.error));
 });
 
 test('github slides: GitHub addresses become owner/repo/branch/folder', () => {

@@ -157,18 +157,25 @@ async function carLyrics() {
         '[00:40.00]Hold on, hold on', '[00:44.00]We were never meant to stay'].join('\n');
     const meta = [{ key: 'TITLE', value: { stringValue: 'Night Drive' } }, { key: 'ARTIST', value: { stringValue: 'Sample Artist' } }, { key: 'ALBUM', value: { stringValue: 'Demo Tapes' } }];
     const signals = {
-        loadConfig: (iface) => (/MediaPlayer$/.test(iface) ? { instances: ['CarPlayMedia'], fields: { currentItemMetadata: {}, currentItemTime: {}, playerState: {}, playbackSpeed: {} } } : { instances: [], fields: {} }),
+        loadConfig: (iface) => {
+            if (/GPSData$/.test(iface)) return { instances: ['1'], fields: { GPSPositionCAN: {}, GPSPositionExtendedCAN: {}, gpsRawData: {} } };
+            if (/navigation\.positioning\.Positioning$/.test(iface)) return { instances: ['Main_Instance'], fields: { currentLocation: {} } };
+            if (/NavigationStatus$/.test(iface)) return { instances: ['1'], fields: { currentLocation: {} } };
+            return /MediaPlayer$/.test(iface) ? { instances: ['CarPlayMedia'], fields: { currentItemMetadata: {}, currentItemTime: {}, playerState: {}, playbackSpeed: {} } } : { instances: [], fields: {} };
+        },
         watch: (iface, inst, h) => {
             if (inst === 'CarPlayMedia') { h.currentItemMetadata(meta); h.currentItemTime({ elapsed: 24900, total: 212000 }); h.playerState('PLAYER_STATE_PLAY'); h.playbackSpeed(1000); }
+            if (/navigation\.positioning\.Positioning$/.test(iface)) h.currentLocation({ coordinatesValid: true, latitude: 39.9334, longitude: 32.8597, heading: 0 });
+            if (/GPSData$/.test(iface)) {
+                h.GPSPositionCAN({ statusGPSLatitudeCAN: 399334000, statusGPSLongitudeCAN: 328597000 });
+                h.GPSPositionExtendedCAN({ statusHeadingGPSCAN: 0, statusHeightGPSCAN: 900, statusQualityPositionGPSCAN: 10, speedGPSCAN: 60 });
+                h.gpsRawData({ gpsStatusReceiver: 'EMPFANG_OPTIMAL', gpsFixedStatusReceiver: '_3D_MINUS_FIX', gpsQuantitySatelliteUsage: 12 });
+            }
             return Promise.resolve({ available: true, error: null });
         },
-        // the experimental traffic-light card: a green light, as matched on a car
         proxy: () => Promise.resolve({ shutdown: () => Promise.resolve() }),
         onAvailable: () => Promise.resolve(),
-        on: (proxy, name, fn) => {
-            if (name === 'RecognitionTrafficLightCamera') fn({ trafficLightID: 3, trafficLightColor: 2, trafficLightStatus: 0, trafficLightArrow: 0, qualityRecognitionTrafficLight: 10 });
-            return Promise.resolve();
-        },
+        on: () => Promise.resolve(),
     };
     const cover = fs.readFileSync(path.join(ROOT, 'test', 'fixtures', 'cover_demo.jpg'));
     const rss = (category, titles) => '<?xml version="1.0"?><rss><channel>' + titles.map((t, i) =>
@@ -247,6 +254,11 @@ async function carLyrics() {
         if (host === 'api.open-meteo.com') return Promise.resolve({ status: 200, body: Buffer.from(JSON.stringify(weather)) });
         if (host === 'commons.wikimedia.org') return Promise.resolve({ status: 200, body: Buffer.from(potd) });
         if (host === 'thumb.wikimedia.org') return Promise.resolve({ status: 200, body: cover });
+        if (host === 'maps.mail.ru' || host === 'overpass-api.de') return Promise.resolve({ status: 200, body: Buffer.from(JSON.stringify({ elements: [
+            { type: 'node', id: 1, lat: 39.9380, lon: 32.8600, tags: { highway: 'speed_camera', maxspeed: '50', name: 'Kızılay radarı' } },
+            { type: 'node', id: 2, lat: 39.9500, lon: 32.8800, tags: { highway: 'speed_camera', maxspeed: '70', name: 'Eskişehir yolu' } },
+            { type: 'node', id: 3, lat: 39.9000, lon: 32.8000, tags: { highway: 'avg_speed_camera', maxspeed: '82', name: 'Çevre yolu' } },
+        ] })) });
         if (host === 'site.api.espn.com') return Promise.resolve({ status: 200, body: Buffer.from(JSON.stringify(fixture)) });
         if (host === 'sports.core.api.espn.com') {
             if (p.indexOf('/status') >= 0) return Promise.resolve({ status: 200, body: Buffer.from(JSON.stringify({ type: { state: 'in', description: 'Second Half' }, displayClock: "67'" })) });

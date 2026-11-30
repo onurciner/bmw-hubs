@@ -24,10 +24,10 @@ function client(dataDir) {
     const agent = new https.Agent({ keepAlive: true, keepAliveMsecs: 15000, maxSockets: 4, maxFreeSockets: 4 });
     return {
         online() { return !!uplink.lease(dataDir); },
-        request(method, host, pathname, headers, body, maxBody) {
+        request(method, host, pathname, headers, body, maxBody, timeoutMs) {
             return new Promise((resolve, reject) => {
                 const limit = maxBody || MAX_BODY;
-                const opts = { method: method, host: host, port: 443, path: pathname, headers: headers || {}, timeout: TIMEOUT_MS, agent: agent };
+                const opts = { method: method, host: host, port: 443, path: pathname, headers: headers || {}, timeout: timeoutMs || TIMEOUT_MS, agent: agent };
                 const lookup = lookupFor(uplink.lease(dataDir));
                 if (lookup) opts.lookup = lookup;
                 const ca = uplink.trustedCa(dataDir);

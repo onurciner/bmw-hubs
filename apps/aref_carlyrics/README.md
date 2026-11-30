@@ -4,7 +4,7 @@ One screen for the car: the news and a GitHub photo gallery on the left, the son
 and the weather and clock side by side on the right. Three columns, each a vertical stack of cards, Google Home style, built for an
 iDrive 7 head unit.
 
-Version 0.31.2 · iDrive 7 · package `aref_carlyrics`
+Version 0.32.0 · iDrive 7 · package `aref_carlyrics`
 
 ## What it shows
 
@@ -18,17 +18,19 @@ Version 0.31.2 · iDrive 7 · package `aref_carlyrics`
   While the lookup runs, a standard BMW HUBS cover sits there with a loading ring; if no artwork is
   found, the standard cover stays. Synced lyrics from LRCLIB glide line by line under the
   title, with the progress bar and times below.
-- **Weather, clock, match and traffic light** - current conditions and the chosen city from Open-Meteo,
+- **Weather, clock, match and radar** - current conditions and the chosen city from Open-Meteo,
   beside the local time. The clock is the car's own clock; the default is **UTC+3**. Below them, the
-  Galatasaray match strip and an experimental traffic-light indicator show what the car reports.
+  Galatasaray match strip and a compact radar block show the nearest fixed speed cameras.
 - **Photo of the day** - Wikimedia Commons' Picture of the Day on the media column's second card.
 - **Forecast** - the next hours and five days from Open-Meteo on the weather column's third card.
+- **Speed cameras** - fixed cameras within 50 km from OpenStreetMap's Overpass API in the weather
+  card's lower section, with a warning at the top of the screen within 1 km.
 - **Card order** - hold a card and drag it within its column or onto another column; a column always
   keeps at least one card, and the layout is remembered.
 
 ## Offline
 
-News, weather, lyrics, covers, the GitHub pictures and the photo of the day are all cached in the app's data folder:
+News, weather, lyrics, covers, the GitHub pictures, the photo of the day and the speed cameras are all cached in the app's data folder:
 
 - **News** - the last merged RSS items (`news.json`) stay on the card; a failed refresh never clears them.
 - **Weather** - the last answer (`weather.json`) stays, with its age and the city's UTC offset.
@@ -37,6 +39,7 @@ News, weather, lyrics, covers, the GitHub pictures and the photo of the day are 
 - **GitHub pictures** - the last folder is kept cropped to the card (`github/<hash>/`), so the slideshow
   still runs when the car has no internet.
 - **Photo of the day** - the Commons picture and its caption are kept in `dayphoto/`.
+- **Speed cameras** - the last Overpass answer (`cameras/cameras.json`) stays and is used offline.
 
 The cards mark a cached answer as **CACHED** or **OFFLINE** instead of hiding it.
 
@@ -51,7 +54,7 @@ at the bottom show the position and the transition is animated.
 |---|---|
 | Left | News → GitHub image gallery |
 | Middle | Now Playing → Photo of the day → Full lyrics |
-| Right | Weather, clock, match and traffic light → Calendar → Forecast |
+| Right | Weather, clock, match and radar → Calendar → Forecast |
 
 The second cards:
 
@@ -60,6 +63,7 @@ The second cards:
 The third cards:
 
 ![The third card in the middle and right columns](../../docs/screenshots/aref_carlyrics/hub-page3.png)
+
 
 Hold a card for half a second and drag it up or down to change the order, or sideways onto another column
 to move it there. All three card lists appear while dragging; every column always keeps at least one card.
@@ -91,15 +95,16 @@ source. It is cached as pixels, so the last picture stays when the car is offlin
 The third card of the weather column shows the next hours and a five-day forecast from the same Open-Meteo
 answer as the weather card. The hourly row steps every three hours.
 
-## Experimental traffic light
+### Speed cameras
 
-The small three-lamp head under the match strip reads BMW's own traffic-light recognition
-(`de.bmw.environmentalmodel.TrafficLightRecognitionFrontCameraLegacy`, service `0xD536`), not the camera
-picture. It is read-only and only works on a car whose interface catalog offers that service; otherwise it
-says **NO SERVICE**. Code `0` has been matched to red and code `2` to green on one car; yellow has not been
-matched, so other codes stay numbers with every lamp dark. The car sends the event only while the camera
-follows a light, and the indicator clears the colour after 1.5 seconds without a message. It is a
-curiosity, not a driving aid.
+The lower section of the weather card lists the nearest fixed speed cameras around the car. The app asks
+OpenStreetMap's Overpass API at most once an hour for the cameras within 50 km (25 km or 10 km if the
+answer is too large), keeps them in `cameras/cameras.json` and shows a warning over the cards within 1 km.
+It needs a valid GPS fix; without one the block says so and nothing is fetched. The answer stays cached
+when the car is offline. Map data © OpenStreetMap contributors. **Settings > Weather & clock > Speed
+camera warnings** turns it off.
+
+![The radar block and the warning over the cards](../../docs/screenshots/aref_carlyrics/hub.png)
 
 ## Screens
 
@@ -113,7 +118,7 @@ Rendered on a PC from the app's own drawing code with made-up data (`tools/scree
 
 ![BMW HUBS](../../docs/screenshots/aref_carlyrics/hub.png)
 
-The news, song, lyrics, weather, match, traffic light and GitHub pictures are made up.
+The news, song, lyrics, weather, match, radar and GitHub pictures are made up.
 
 ### On the centre screen
 
@@ -125,7 +130,7 @@ A mockup at 1920 x 720: the app page inside the iDrive 7 screen, with the HMI's 
 
 ![Probe](../../docs/screenshots/aref_carlyrics/probe.png)
 
-Every value the car sends from the CarPlay, Android Auto and media interfaces, and the card caches.
+Every value the car sends from the CarPlay, Android Auto, media and GPS interfaces, and the card caches.
 
 ### Home-screen widget
 
@@ -146,8 +151,9 @@ headline. The small size shows the same states as two text lines.
   dates change immediately; the choice is saved. Open Settings from the sliders button in the
   **Weather** card's top-right corner.
 - **Media** - lyrics text size, translation, timing.
-- **Weather & clock** - weather city (Ankara, Istanbul, Izmir, Bursa, Antalya, London, Berlin, New York)
-  and clock offset (**UTC+3** by default; automatic from the weather city, UTC, or a fixed offset).
+- **Weather & clock** - weather city (Ankara, Istanbul, Izmir, Bursa, Antalya, London, Berlin, New York),
+  clock offset (**UTC+3** by default; automatic from the weather city, UTC, or a fixed offset) and the
+  fixed speed-camera warnings.
 - **Screen** - BMW's top bar is shown by default; this page hides it (and the `<` back tab) if wanted.
 - **GitHub images** - tap the row to open BMW's text entry and type the public folder as
   `owner/repo/tree/branch/folder`; `github.com/` is added automatically.
@@ -161,7 +167,8 @@ The Settings preview is a design mockup. The real Settings list is BMW's HMI scr
 
 The track comes from BMW's `MediaPlayer` interface (CarPlay is its instance `CarPlayMedia`, Android Auto `AndroidAutoProjected`):
 `currentItemMetadata` for the title, artist and album, `currentItemTime` for the time in the song, and
-`playerState` for play and pause. The app also subscribes to every field of `CarPlayManager`,
+`playerState` for play and pause. The position comes from the navigation's `currentLocation` when offered,
+otherwise from `GPSData`'s `GPSPositionCAN` / `gpsRawData`; it is only read. The app also subscribes to every field of `CarPlayManager`,
 `HmiMediaState` and `DynamicMediaPlayer`, for other sources. The **Probe** screen has three pages:
 
 - **Values the car sends:** every field and its latest value.

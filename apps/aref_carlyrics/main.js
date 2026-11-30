@@ -8,11 +8,12 @@
  *   MEDIA    the song's own cover blurred behind the card, the cover, title, artist, synced lyrics and
  *            progress. The track and its time come from BMW's own media interfaces; lyrics from LRCLIB;
  *            the cover from the car's COVER_FILE first, then iTunes, Deezer and MusicBrainz.
- *   WEATHER  Open-Meteo now / high / low, the local time, the Galatasaray strip and an experimental
- *            traffic-light indicator; swiped up, a month calendar. The clock is the car's
- *            clock plus the weather answer's UTC offset (or the time_zone setting).
+ *   WEATHER  Open-Meteo now / high / low, the local time, the Galatasaray strip and a radar block;
+ *            swiped up, a month calendar. The clock is the car's clock plus the weather answer's UTC
+ *            offset (or the time_zone setting).
  *
- * News, weather, lyrics and covers are all kept on disk: with no internet the last answer stays on the
+ * News, weather, lyrics, covers, the GitHub pictures, the photo of the day and the speed cameras are
+ * all kept on disk: with no internet the last answer stays on the
  * card, with its age. Read-only toward the car: the app subscribes to and reads fields, never writes.
  *
  * Node 8 only (the car's 8.16.2): no ?. ?? import, object spread, flat(), class fields or optional catch
@@ -38,15 +39,16 @@ const WeatherLib = require('./weather');
 const PaintIcon = require('./icons');
 const Clock = require('./clock');
 const Match = require('./galatasaray');
-const TrafficLib = require('./trafficlight');
 const GithubLib = require('./gitslides');
 const DayPhoto = require('./dayphoto');
 const CardOrder = require('./cardorder');
+const LocationLib = require('./location');
+const CamerasLib = require('./cameras');
 const { spell } = require('./speller');
 const decodeJpeg = require('./jpeg_decoder');
 const Png = require('./kit/png');
 
-const VERSION = '0.31.2';
+const VERSION = '0.32.0';
 const HOMEPAGE = 'https://github.com/arefahmad/idrive7-apps';
 const W = 1600, H = 520;
 const IFACES = [
@@ -78,7 +80,7 @@ const REORDER_SLOP = 12;            // a shorter move is still a press, a longer
 const SLIDE_MS = 7000, SLIDE_FADE_MS = 650; // GitHub gallery: one picture, then the next
 const SLIDE_IDS = [200, 201, 202, 203, 204, 205, 206, 207];
 const PHOTO_ID = 210;
-const ACCENT_NEWS = '#ff8a65', ACCENT_WEATHER = '#5ec8ff', ACCENT_MEDIA = '#c9a7ff', ACCENT_GALLERY = '#78d7b0', ACCENT_PHOTO = '#ffc75f';
+const ACCENT_NEWS = '#ff8a65', ACCENT_WEATHER = '#5ec8ff', ACCENT_MEDIA = '#c9a7ff', ACCENT_GALLERY = '#78d7b0', ACCENT_PHOTO = '#ffc75f', ACCENT_RADAR = '#ff7a59';
 const WHITE = '#ffffff';
 const DIM = '#9aa3b2';
 const easeOut = (e) => 1 - Math.pow(1 - Math.max(0, Math.min(1, e)), 3);
@@ -115,6 +117,11 @@ function fitRaw(cv, s, size, w, opt) {
     let lo = 0, hi = s.length;
     while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (cv.textWidth(s.slice(0, mid) + '...', size, o) <= w) lo = mid; else hi = mid - 1; }
     return s.slice(0, lo).replace(/\s+$/, '') + '...';
+}
+/** "350 m", "1.2 km": the radar card and its warning. */
+function fmtDist(m) {
+    if (typeof m !== 'number' || !isFinite(m)) return '';
+    return m < 1000 ? Math.max(10, Math.round(m / 10) * 10) + ' m' : (m / 1000).toFixed(m < 10000 ? 1 : 0) + ' km';
 }
 /** Same as wrap(), but keeps Turkish letters (the news card). */
 function wrapRaw(cv, s, size, w, max, opt) {
@@ -170,12 +177,17 @@ mgu.run({
             }
             const lyrics = new LyricsLib.Lyrics(request, log, 'BMW-HUBS/' + VERSION + ' (iDrive 7 head-unit app; ' + HOMEPAGE + ')', path.join(ctx.dataDir, 'lyrics'));
             const artwork = new ART.Artwork(request, log, undefined, { dir: path.join(ctx.dataDir, 'covers'), png: Png });
+            const location = new LocationLib.Location(ctx.signals, log);
+            const cameras = new CamerasLib.Cameras({
+                request: request, dataDir: ctx.dataDir, log: log,
+                location: function () { return location.state(); },
+                online: function () { return net.online(); },
+            });
             const translator = new TR.Translator((m, h, p, hd, b) => net.request(m, h, p, hd, b), log, ctx.dataDir, path.join(ctx.dataDir, 'lyrics'), LyricsLib.Lyrics.diskKey);
             const np = new NP.NowPlaying(ctx.signals, log, IFACES);
             const news = new NewsLib.News({ request: request, dataDir: ctx.dataDir, language: settings.get('language') }, log);
             const weather = new WeatherLib.Weather({ request: request, dataDir: ctx.dataDir, city: settings.get('weather_city') }, log);
             const match = new Match({ request: request, dataDir: ctx.dataDir }, log);
-            const traffic = new TrafficLib.TrafficLight(ctx.signals, log);
             const decodeImage = function (buf, ext) {
                 if (ext === 'png' || (buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47)) return Png.decode(buf);
                 const im = decodeJpeg(buf, { useTArray: true, formatAsRGBA: true, maxResolutionInMP: 8, maxMemoryUsageInMB: 64 });
@@ -809,52 +821,45 @@ mgu.run({
                 });
             }
 
-            /** The traffic light the front camera follows, below the match strip. Read-only, experimental. */
-            function drawTrafficLight(cv, x, y, w, now) {
+            /** The radar block in the weather card, in the place of the old traffic-light indicator. */
+            function drawRadarBlock(cv, x, y, w, h, now) {
                 const pX = x + PAD, pW = w - 2 * PAD, top = y + 340;
-                const RED = '#ff5a5f', GREEN = '#5fdd8a', AMBER = '#ffb74d';
-                cv.fillRect(pX, top, pW, 1, G.withAlpha(WHITE, 0.08));
-                cv.text(T('TRAFİK IŞIĞI', 'TRAFFIC LIGHT'), pX, top + 16, 9, ACCENT_WEATHER, { font: F_BOLD, spacing: 1.5, literal: true });
-                cv.text(T('DENEYSEL', 'EXPERIMENTAL'), pX + pW, top + 16, 8, G.withAlpha(AMBER, 0.65), { font: F_MED, align: 'right', spacing: 1, literal: true });
-                const st = traffic.state(now);
-                const secs = st.age === null ? '' : (st.age < 1000 ? Math.round(st.age) + ' ms' : (st.age / 1000).toFixed(st.age < 10000 ? 1 : 0) + T(' sn', ' s'));
-                let head, detail, tone = G.withAlpha(WHITE, 0.45);
-                if (st.status === 'red' || st.status === 'green') {
-                    head = st.status === 'red' ? T('KIRMIZI', 'RED') : T('YEŞİL', 'GREEN');
-                    tone = st.status === 'red' ? RED : GREEN;
-                    detail = T('KOD ', 'CODE ') + st.code + (st.quality !== null && st.quality !== undefined ? T(' · KALİTE ', ' · QUALITY ') + st.quality : '') + (secs ? ' · ' + secs : '');
-                } else if (st.status === 'unknown') {
-                    head = T('KOD ', 'CODE ') + st.code;
-                    tone = AMBER;
-                    detail = T('RENK EŞLEŞTİRİLMEDİ', 'COLOUR NOT MATCHED') + (secs ? ' · ' + secs : '');
-                } else if (st.status === 'none') {
-                    head = T('IŞIK YOK', 'NO LIGHT');
-                    detail = T('KAMERA BİR IŞIK TAKİP ETMİYOR', 'THE CAMERA IS NOT FOLLOWING A LIGHT');
-                } else if (st.status === 'waiting') {
-                    head = T('BEKLENİYOR', 'WAITING');
-                    detail = T('KAMERA VERİSİ BEKLENİYOR', 'WAITING FOR CAMERA DATA');
-                } else if (st.status === 'stale') {
-                    head = T('VERİ YOK', 'NO DATA');
-                    detail = T('SON VERİ ', 'LAST DATA ') + secs + T(' ÖNCE', ' AGO');
-                } else if (st.status === 'unavailable') {
-                    head = T('SERVİS YOK', 'NO SERVICE');
-                    detail = T('BU ARAÇTA TRAFİK IŞIĞI VERİSİ YOK', 'NO TRAFFIC-LIGHT DATA ON THIS CAR');
-                } else {
-                    head = T('BEKLENİYOR', 'WAITING');
-                    detail = T('KAMERA VERİSİ BEKLENİYOR', 'WAITING FOR CAMERA DATA');
+                const st = location.state(), cs = cameras.state(st), near = cs.nearest || [];
+                const enabled = settings.get('speed_cameras') !== false;
+                let pill = [T('KAPALI', 'OFF'), DIM];
+                if (enabled) {
+                    if (!st.valid) pill = [T('GPS YOK', 'NO GPS'), '#ffb74d'];
+                    else if (cs.loading) pill = [T('GÜNCELLENİYOR', 'UPDATING'), ACCENT_RADAR];
+                    else if (cs.status === 'error') pill = [T('HATA', 'ERROR'), '#ff8a65'];
+                    else if (cs.status === 'offline' || cs.status === 'cached') pill = [T('ÖNBELLEK', 'CACHED'), '#ffb74d'];
+                    else if (cs.count) pill = [T('CANLI', 'LIVE'), '#76d49b'];
+                    else pill = [T('VERİ YOK', 'NO DATA'), DIM];
                 }
-                // a small three-lamp head: only the matched red and green are ever lit
-                const hx = pX + 2, hy = top + 25, hw = 26, hh = 58, cx = hx + hw / 2;
-                cv.roundRect(hx, hy, hw, hh, 8, '#090b0f');
-                cv.strokeRoundRect(hx, hy, hw, hh, 8, 1, G.withAlpha(WHITE, 0.10));
-                [['red', RED], ['yellow', '#ffb300'], ['green', GREEN]].forEach(function (lamp, i) {
-                    const on = st.status === lamp[0], ly = hy + 11 + i * 18;
-                    if (on) cv.circle(cx, ly, 9, G.withAlpha(lamp[1], 0.20));
-                    cv.circle(cx, ly, 6.3, on ? lamp[1] : G.withAlpha(lamp[1], 0.13));
-                });
-                const tx = hx + hw + 14, tw = pX + pW - tx;
-                cv.text(fitRaw(cv, head, 21, tw, { font: F_BOLD }), tx, hy + 25, 21, tone, { font: F_BOLD, literal: true });
-                cv.text(fitRaw(cv, detail, 10, tw, { font: F_MED }), tx, hy + 44, 10, G.withAlpha(WHITE, 0.42), { font: F_MED, spacing: 0.8, literal: true });
+                cv.fillRect(pX, top, pW, 1, G.withAlpha(WHITE, 0.08));
+                cv.text(T('RADAR', 'SPEED CAMERAS'), pX, top + 16, 9, ACCENT_RADAR, { font: F_BOLD, spacing: 1.5, literal: true });
+                statusPill(cv, pX + pW, top + 12, pill[0], pill[1]);
+                if (!enabled) {
+                    cv.text(T('RADAR UYARILARI KAPALI', 'RADAR WARNINGS OFF'), pX, top + 43, 18, G.withAlpha(WHITE, 0.55), { font: F_BOLD, literal: true });
+                    cv.text(T('Ayarlar > Hava durumu', 'Settings > Weather & clock'), pX, top + 63, 10, G.withAlpha(WHITE, 0.35), { font: F_MED, literal: true });
+                    return;
+                }
+                if (!st.valid) {
+                    cv.text(T('GPS FIX YOK', 'NO GPS FIX'), pX, top + 43, 18, G.withAlpha(WHITE, 0.55), { font: F_BOLD, literal: true });
+                    cv.text(T('Konum gelince 50 km çevresindeki radarlar alınır.', 'Cameras within 50 km load when the car has a position.'), pX, top + 63, 10, G.withAlpha(WHITE, 0.35), { font: F_MED, literal: true });
+                    return;
+                }
+                if (!near.length) {
+                    cv.text(T('YAKINDA RADAR YOK', 'NO CAMERAS NEARBY'), pX, top + 43, 18, G.withAlpha(WHITE, 0.5), { font: F_BOLD, literal: true });
+                    cv.text(T('50 km içinde sabit radar bulunamadı.', 'No fixed camera within 50 km.'), pX, top + 63, 10, G.withAlpha(WHITE, 0.35), { font: F_MED, literal: true });
+                } else {
+                    near.slice(0, 2).forEach((r, i) => {
+                        const c = r.cam, hot = r.dist <= CamerasLib.ALERT_M, ry = top + 35 + i * 30;
+                        cv.text(fmtDist(r.dist), pX, ry + 15, i === 0 ? 18 : 15, hot ? ACCENT_RADAR : WHITE, { font: F_BOLD, literal: true });
+                        cv.text(c.limit || '—', pX + 86, ry + 15, 13, c.limit ? ACCENT_RADAR : DIM, { font: F_BOLD, literal: true });
+                        cv.text(fitRaw(cv, c.name || T('Sabit radar', 'Fixed camera'), 10, pW - 132, { font: F_MED }), pX + 128, ry + 14, 10, G.withAlpha(WHITE, 0.65), { font: F_MED, literal: true });
+                    });
+                }
+                cv.text((cs.radius ? Math.round(cs.radius / 1000) + ' KM' : '50 KM') + ' · © OSM', pX + pW, y + h - 18, 8, G.withAlpha(WHITE, 0.22), { font: F_MED, align: 'right', spacing: 0.8, literal: true });
             }
 
             /** The weather column's third card: the next hours and the five-day forecast. */
@@ -912,6 +917,26 @@ mgu.run({
                 cv.text('OPEN-METEO', pX + pW, y + h - 18, 8, G.withAlpha(WHITE, 0.22), { font: F_MED, align: 'right', spacing: 1.2, literal: true });
             }
 
+            /** A floating warning over the cards when a camera is within 1 km. */
+            function drawCameraAlert(cv, A) {
+                const st = location.state();
+                if (!st.valid) return;
+                const a = cameras.alert(st);
+                if (!a) return;
+                const s = T('RADAR', 'SPEED CAMERA') + ' · ' + fmtDist(a.dist) + (a.cam.limit ? ' · ' + a.cam.limit : '');
+                const o = { font: F_BOLD, literal: true, spacing: 1.2 };
+                const tw = cv.textWidth(s, 16, o), w = Math.max(320, tw + 92), h = 46;
+                const x = A.x + (A.w - w) / 2, y = A.y + 8;
+                cv.roundRect(x, y, w, h, 23, '#1a0d0be6');
+                cv.strokeRoundRect(x, y, w, h, 23, 1.5, ACCENT_RADAR);
+                const ix = x + 22, iy = y + 13;
+                cv.roundRect(ix, iy, 22, 17, 4, G.withAlpha(ACCENT_RADAR, 0.9));
+                cv.circle(ix + 11, iy + 8, 4, '#1a0d0b');
+                cv.fillRect(ix + 8, iy + 17, 6, 4, G.withAlpha(ACCENT_RADAR, 0.9));
+                cv.text(T('SABİT RADAR', 'FIXED CAMERA'), x + 54, y + 13, 8, G.withAlpha(WHITE, 0.45), { font: F_MED, spacing: 1.2, literal: true });
+                cv.text(s, x + 54, y + 30, 16, WHITE, o);
+            }
+
             function drawWeather(cv, x, y, w, h, now) {
                 cardBase(cv, x, y, w, h, ACCENT_WEATHER);
                 const wd = weather.state(), right = weatherStatus(wd);
@@ -941,7 +966,7 @@ mgu.run({
                 cv.text(Clock.dateText(d, lang()), rightEdge, top + 106, 13, G.withAlpha(WHITE, 0.56), { font: F_MED, align: 'right', literal: true });
                 cv.fillRect(x + PAD + colW + Math.floor(gap / 2), top - 2, 1, 154, G.withAlpha(WHITE, 0.06));
                 drawMatch(cv, x, y, w);
-                drawTrafficLight(cv, x, y, w, now);
+                drawRadarBlock(cv, x, y, w, h, now);
             }
 
             /* ---------- the three vertical card stacks ---------- */
@@ -1232,6 +1257,7 @@ mgu.run({
                 drawStack(cv, 1, A.x + m + cardW + gap, cy, cardW, ch, now);
                 drawStack(cv, 2, A.x + m + (cardW + gap) * 2, cy, cardW, ch, now);
                 if (stackDrag && stackDrag.mode === 'reorder') drawReorder(cv);
+                else drawCameraAlert(cv, A);
                 if (toast && Date.now() < toast.until) {
                     const tb = cv.fade(), tn = Date.now();
                     cv.fade(tb * Math.min(easeOut((tn - toast.at) / 250), easeOut((toast.until - tn) / 300)));
@@ -1302,12 +1328,14 @@ mgu.run({
                 L.push('', '== weather');
                 const wd = weather.state();
                 L.push(wd ? JSON.stringify(wd) : 'no cached answer');
-                L.push('', '== traffic light (experimental)');
-                L.push(JSON.stringify(traffic.snapshot()));
                 L.push('', '== GitHub gallery');
                 L.push(JSON.stringify(slides.summary()));
                 L.push('', '== Photo of the day');
                 L.push(JSON.stringify(photo.summary()));
+                L.push('', '== location');
+                L.push(JSON.stringify(location.summary()));
+                L.push('', '== speed cameras');
+                L.push(JSON.stringify(cameras.summary()));
                 L.push('', '== news');
                 const ns = news.status(net.online());
                 L.push(JSON.stringify(ns));
@@ -1352,10 +1380,9 @@ mgu.run({
                     rows.push(T('Haberler: ', 'News: ') + ns.count + T(' önbellekte, ', ' cached, ') + (ns.fetchedAt ? ago(ns.fetchedAt) : T('hiç alınmadı', 'never fetched')));
                     const wd = weather.state();
                     rows.push(T('Hava: ', 'Weather: ') + (wd ? wd.city + ' ' + Math.round(wd.temp) + '°, ' + ago(wd.at) : T('önbellek yok', 'no cached answer')));
-                    const tl = traffic.snapshot();
-                    rows.push(T('Trafik ışığı: ', 'Traffic light: ') + tl.status + T(', ', ', ') + tl.count + T(' olay', ' events') +
-                        (tl.latest ? T(' · kod ', ' · code ') + tl.latest.color + ' · id ' + tl.latest.id + T(' · kalite ', ' · quality ') + tl.latest.quality : '') +
-                        (tl.error ? ' · ' + tl.error : '') + (tl.age === null ? '' : ' · ' + Math.round(tl.age) + ' ms'));
+                    const ls = location.summary(), cs2 = cameras.summary();
+                    rows.push(T('Konum: ', 'Location: ') + (ls.valid ? ls.lat.toFixed(4) + ', ' + ls.lon.toFixed(4) + ' · ' + (ls.fix || ls.source) : T('GPS fix yok', 'no GPS fix')));
+                    rows.push(T('Radar: ', 'Speed cameras: ') + cs2.status + T(', ', ', ') + cs2.count + T(' kamera', ' cameras') + (cs2.error ? ' · ' + cs2.error : ''));
                     const gs = slides.summary();
                     rows.push(T('GitHub galerisi: ', 'GitHub gallery: ') + gs.status + T(', ', ', ') + gs.count + T(' görsel', ' images') +
                         (gs.source ? ' · ' + gs.source : '') + (gs.error ? ' · ' + gs.error : ''));
@@ -1383,6 +1410,7 @@ mgu.run({
                 if (key === 'weather_city') weather.setCity(value);
                 if (key === 'language') news.setLanguage(value);
                 if (key === 'slides_github') slides.start(value);
+                if (key === 'speed_cameras') cameras.setEnabled(value);
             }));
             // the GitHub row is a text setting: its tap opens the HMI's own speller instead of cycling a value
             ui.onClick('SET_SLIDES_GITHUB', guard('github setting', openGithubSpeller));
@@ -1394,11 +1422,14 @@ mgu.run({
             news.start();
             weather.start();
             match.start();
-            traffic.start();
             slides.start(settings.get('slides_github'));
             uploadSlides();
             photo.start();
             uploadPhoto();
+            location.onChange(guard('location', () => { cameras.tick(); busy(Date.now() + 200); }));
+            cameras.onChange(guard('cameras', () => busy(Date.now() + 250)));
+            location.start();
+            cameras.start(settings.get('speed_cameras') !== false);
 
             // BMW's volume signal, logged only (kept from Car Lyrics' probe)
             (async () => {
@@ -1420,7 +1451,7 @@ mgu.run({
                 idle = true;
                 np.pause(); cur = null; clk = null;
                 news.stop(); weather.stop(); match.stop();
-                traffic.stop(); slides.stop(); photo.stop();
+                slides.stop(); photo.stop(); location.stop(); cameras.stop();
                 if (artwork.cache) artwork.cache.clear();
                 if (lyrics.cache) lyrics.cache.clear();
                 if (typeof global.gc === 'function') { try { global.gc(); } catch (e) { /* */ } }
@@ -1435,7 +1466,8 @@ mgu.run({
                     idle = false;
                     np.start().then(() => log.info('awake: subscribed again'), (e) => log.error('nowplaying restart: ' + (e && e.message)));
                     news.start(); weather.start(); match.start();
-                    traffic.start(); slides.start(settings.get('slides_github')); uploadSlides(); photo.start(); uploadPhoto();
+                    slides.start(settings.get('slides_github')); uploadSlides(); photo.start(); uploadPhoto();
+                    location.start(); cameras.start(settings.get('speed_cameras') !== false);
                 }
             }));
             if (ui.isVisible && !ui.isVisible('MAIN')) idleTimer = setTimeout(goIdle, IDLE_MS);
